@@ -7,7 +7,10 @@
 - **超分**：Real-ESRGAN x4plus anime 6B，支持 2x / 3x / 4x 输出
 - **扩图**：LaMa 图像修复模型，按比例向四周扩展画布并补全内容
 - **纯 CPU**：基于 onnxruntime，无需显卡
-- **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理
+- **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理；浅蓝到粉的渐变主题，窗口按内容与屏幕自动定尺寸
+
+![超分页](docs/ui-sr.png)
+![扩图页](docs/ui-outpaint.png)
 
 ## 运行环境
 

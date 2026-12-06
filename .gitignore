@@ -84,3 +84,10 @@ site-packages/
 *.zip
 *.tar.gz
 *.7z
+
+# ===== 超分扩图工具 =====
+# 启动器虽然扩展名为 .exe，但只有几 KB，需要入库
+!启动工具.exe
+# 首次运行自动生成的日志
+运行日志.txt
+# 模型文件由 Git LFS 管理（见 .gitattributes）

@@ -90,4 +90,6 @@ site-packages/
 !启动工具.exe
 # 首次运行自动生成的日志
 运行日志.txt
+# 本机 Python 解释器路径（每台机器不同，不入库；模板见 python_path.txt.example）
+python_path.txt
 # 模型文件由 Git LFS 管理（见 .gitattributes）

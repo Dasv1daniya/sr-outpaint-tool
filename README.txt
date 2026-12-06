@@ -24,11 +24,15 @@
 二、运行环境
 ────────────────────────────────
 需要带 tkinter、numpy、onnxruntime、Pillow 的 Python 3.10 及以上。
-当前 python_path.txt 指向：
-  C:\Users\<用户名>\AppData\Local\Programs\Python\Python314\pythonw.exe
 
-换电脑或重装 Python 后，用记事本打开 python_path.txt，
-把里面改成新的 pythonw.exe 完整路径即可。
+python_path.txt 记录启动器要调用的 pythonw.exe 路径，属于本机配置，
+不随仓库分发（已被 .gitignore 忽略）。首次使用请自己建一个：
+
+  1) 把 python_path.txt.example 复制成 python_path.txt
+  2) 用记事本打开，把里面的示例路径改成你电脑上 pythonw.exe 的完整路径，例如
+     C:\Users\<用户名>\AppData\Local\Programs\Python\Python314\pythonw.exe
+
+换电脑或重装 Python 后，同样改这个文件即可。
 
 如果启动后没有任何窗口，请查看 运行日志.txt。
 

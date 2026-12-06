@@ -32,7 +32,9 @@ git lfs pull
 python main.py
 ```
 
-Windows 下也可以直接双击 `启动工具.exe`，它按 `python_path.txt` 中记录的 Python 解释器路径启动程序。
+Windows 下也可以直接双击 `启动工具.exe`，它按 `python_path.txt` 里记录的 Python 解释器路径启动程序。
+
+`python_path.txt` 是本机配置（每台机器的解释器路径不同），不进仓库。第一次用启动器前，把 `python_path.txt.example` 复制成 `python_path.txt`，再把里面的示例路径改成你自己的 `pythonw.exe` 完整路径。
 
 ## 目录结构
 
@@ -45,13 +47,21 @@ models/
   RealESRGAN_x4plus_anime_6B.onnx
   lama-manga-dynamic.onnx
 启动工具.exe            # Windows 启动器
-python_path.txt         # 启动器使用的 Python 路径
+python_path.txt.example # 启动器使用的 Python 路径模板（复制成 python_path.txt 后填写）
+docs/                   # 界面截图
 ```
 
 ## 模型说明
 
 `models/` 下的两个 `.onnx` 文件通过 Git LFS 存储（`.gitattributes` 已配置）。如果克隆后模型只有几百字节的指针文件，执行 `git lfs pull` 即可拉取真实权重。
 
+模型来源与许可：
+
+- `RealESRGAN_x4plus_anime_6B.onnx` —— Real-ESRGAN（Xintao Wang 等），BSD-3-Clause，<https://github.com/xinntao/Real-ESRGAN>
+- `lama-manga-dynamic.onnx` —— LaMa（Samsung AI Center），Apache-2.0，<https://github.com/advimman/lama>
+
+本仓库的 MIT 许可只覆盖自己写的代码，不改变上述第三方模型权重各自的许可条款；转发或再分发时请保留对应许可证与出处。
+
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。
+代码 MIT，见 [LICENSE](LICENSE)；模型权重遵循上述各自许可。

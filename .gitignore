@@ -93,3 +93,6 @@ site-packages/
 # 本机 Python 解释器路径（每台机器不同，不入库；模板见 python_path.txt.example）
 python_path.txt
 # 模型文件由 Git LFS 管理（见 .gitattributes）
+
+# 本地签名脚本与证书（个人机器专用，不入库）
+_tools/

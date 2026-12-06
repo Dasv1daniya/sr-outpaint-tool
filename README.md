@@ -32,9 +32,29 @@ git lfs pull
 python main.py
 ```
 
-Windows 下也可以直接双击 `启动工具.exe`，它按 `python_path.txt` 里记录的 Python 解释器路径启动程序。
+## 启动方式
 
-`python_path.txt` 是本机配置（每台机器的解释器路径不同），不进仓库。第一次用启动器前，把 `python_path.txt.example` 复制成 `python_path.txt`，再把里面的示例路径改成你自己的 `pythonw.exe` 完整路径。
+| 方式 | 说明 |
+|---|---|
+| `启动工具.vbs` | **推荐**。双击即启动，无控制台窗口，不会触发 SmartScreen |
+| `启动工具.bat` | 备用。双击启动，会闪一下命令行窗口 |
+| `启动工具.exe` | 单文件启动器，但**没买正式代码签名证书，会被 SmartScreen 拦**，见下 |
+| `python main.py` | 已有 Python 环境时最直接 |
+
+所有启动器都会读取 `python_path.txt`（本机配置，不进仓库），再调用里面的 `pythonw.exe` 运行 `main.py`。
+
+第一次使用前：把 `python_path.txt.example` 复制成 `python_path.txt`，把示例路径改成你自己的 `pythonw.exe` 完整路径。
+
+### 关于"Windows 已保护你的电脑"
+
+`启动工具.exe` 只有 5.6 KB，作用仅仅是读 `python_path.txt` 再启动 `pythonw.exe main.py`。它没有公开 CA 签发的代码签名证书，Windows SmartScreen 会按"无法识别的应用"拦截，每次都要点「更多信息 → 仍要运行」。
+
+仓库里的 exe 已经用**自签名证书**签过名（签名者 `Dasv1daniya SR Outpaint Tool`），但自签名证书没有云端信誉，SmartScreen 依然会拦。想彻底不弹窗有两条路：
+
+1. **用 `启动工具.vbs` 启动**（推荐，零配置、不降低系统防护）
+2. 关掉 `Windows 安全中心 → 应用和浏览器控制 → 基于信誉的保护 → 检查应用和文件`（需要管理员，会整体降低防护）
+
+要让陌生人的机器也认，只能购买公开 CA 的代码签名证书（OV 约 200 美元/年，EV 更贵）后重新签名。
 
 ## 目录结构
 
@@ -46,7 +66,9 @@ core/
 models/
   RealESRGAN_x4plus_anime_6B.onnx
   lama-manga-dynamic.onnx
-启动工具.exe            # Windows 启动器
+启动工具.vbs            # Windows 启动器（推荐，无窗口、不触发 SmartScreen）
+启动工具.bat            # Windows 启动器（备用）
+启动工具.exe            # 单文件启动器（自签名，SmartScreen 会提示）
 python_path.txt.example # 启动器使用的 Python 路径模板（复制成 python_path.txt 后填写）
 docs/                   # 界面截图
 ```

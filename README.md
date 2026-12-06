@@ -43,7 +43,13 @@ python main.py
 
 所有启动器都会读取 `python_path.txt`（本机配置，不进仓库），再调用里面的 `pythonw.exe` 运行 `main.py`。
 
-想放到桌面的话：右键 `启动工具.vbs` → 发送到 → 桌面快捷方式，再右键快捷方式 → 属性 → 更改图标，选 `启动工具.ico`（仓库里自带，浅蓝到粉的渐变圆角图标）。快捷方式指向 `wscript.exe`，所以同样不会触发 SmartScreen。
+### 放到桌面
+
+双击 **`创建桌面快捷方式.bat`**，它会在桌面生成「超分扩图工具」快捷方式（图标用仓库里的 `启动工具.ico`，一个大头表情）。
+
+快捷方式指向 `wscript.exe` + `启动工具.vbs`，所以同样不触发 SmartScreen。想手工做也可以：右键 `启动工具.vbs` → 发送到 → 桌面快捷方式，再改图标为 `启动工具.ico`。
+
+> 快捷方式里存的是本机绝对路径，移动了文件夹或换电脑后，重新跑一次 `创建桌面快捷方式.bat` 即可。
 
 第一次使用前：把 `python_path.txt.example` 复制成 `python_path.txt`，把示例路径改成你自己的 `pythonw.exe` 完整路径。
 
@@ -69,7 +75,9 @@ models/
   RealESRGAN_x4plus_anime_6B.onnx
   lama-manga-dynamic.onnx
 启动工具.vbs            # Windows 启动器（推荐，无窗口、不触发 SmartScreen）
-启动工具.ico            # 桌面快捷方式用的图标
+启动工具.ico            # 应用图标（大头表情）
+创建桌面快捷方式.bat    # 一键生成桌面快捷方式
+create_shortcut.ps1     # 上面那个 bat 调用的 PowerShell 脚本
 启动工具.bat            # Windows 启动器（备用）
 启动工具.exe            # 单文件启动器（自签名，SmartScreen 会提示）
 python_path.txt.example # 启动器使用的 Python 路径模板（复制成 python_path.txt 后填写）

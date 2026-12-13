@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **超分**：Real-ESRGAN x4plus anime 6B，支持 2x / 3x / 4x 输出
+- **超分**：内置 Real-ESRGAN x4plus anime 6B，界面里可**切换多个 ONNX 模型**（丢进 `models/` 即出现），倍率按模型原生倍率自动适配，也支持 2x / 3x 下采样输出
 - **扩图**：LaMa 图像修复模型，按比例向四周扩展画布并补全内容
 - **纯 CPU**：基于 onnxruntime，无需显卡
 - **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理；浅蓝到粉的渐变主题，窗口按内容与屏幕自动定尺寸
@@ -82,6 +82,8 @@ create_shortcut.ps1     # 上面那个 bat 调用的 PowerShell 脚本
 启动工具.exe            # 单文件启动器（自签名，SmartScreen 会提示）
 python_path.txt.example # 启动器使用的 Python 路径模板（复制成 python_path.txt 后填写）
 docs/                   # 界面截图
+tools/
+  fetch_models.py       # 一键下载更多超分模型到 models/
 ```
 
 ## 模型说明
@@ -94,6 +96,25 @@ docs/                   # 界面截图
 - `lama-manga-dynamic.onnx` —— LaMa（Samsung AI Center），Apache-2.0，<https://github.com/advimman/lama>
 
 本仓库的 MIT 许可只覆盖自己写的代码，不改变上述第三方模型权重各自的许可条款；转发或再分发时请保留对应许可证与出处。
+
+### 换一个超分模型
+
+界面「参数 → 模型」下拉框会列出 `models/` 下所有 `.onnx`（扩图模型除外）。想让某种图片效果更好，直接换模型即可，不用改代码：
+
+```bash
+python tools/fetch_models.py --list       # 看内置清单
+python tools/fetch_models.py              # 全部下载
+python tools/fetch_models.py --only x4plus
+```
+
+| 模型 | 风格 | 适合 |
+|---|---|---|
+| Real-ESRGAN anime 6B（现用） | 线条重、磨皮、二次元 | 动漫壁纸 |
+| Real-ESRGAN x4plus | 通用，保留照片纹理 | 真人照片、风景 |
+| 4x-UltraSharp | 更锐、更数码 | 建筑、游戏截图 |
+| realesr-general-x4v3 | 轻量、快 | 日常批量 |
+
+放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 
 ## 许可
 

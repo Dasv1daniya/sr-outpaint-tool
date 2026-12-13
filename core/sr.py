@@ -1,6 +1,7 @@
-"""Real-ESRGAN anime 6B 4x 超分（ONNX Runtime CPU，分块推理）。
+"""Real-ESRGAN 系列 ONNX 超分（CPU，分块推理）。
 
-2x / 3x 由 4x 结果 Lanczos 下采样得到，避免重复训练模型。
+倍率不写死：初始化时用一张 8x8 的探针图跑一次，从输出尺寸反推模型原生倍率，
+所以 2x / 4x / 8x 的模型都能直接用；非原生倍率由结果 Lanczos 下采样得到。
 """
 import os
 import numpy as np
@@ -11,7 +12,7 @@ from . import Cancelled
 
 TILE = 448
 PAD = 32
-NATIVE = 4
+DEFAULT_NATIVE = 4
 
 
 class SuperRes:
@@ -24,6 +25,19 @@ class SuperRes:
             model_path, sess_options=so, providers=["CPUExecutionProvider"]
         )
         self.iname = self.sess.get_inputs()[0].name
+        self.native = self._probe_scale()
+        self.log(f"  模型原生倍率 {self.native}x")
+
+    def _probe_scale(self):
+        """跑一张 8x8 的零图，根据输出尺寸推断原生倍率。"""
+        try:
+            out = self.sess.run(None, {self.iname: np.zeros((1, 3, 8, 8), np.float32)})[0]
+            scale = int(round(out.shape[2] / 8.0))
+            if 1 <= scale <= 16:
+                return scale
+        except Exception:
+            pass
+        return DEFAULT_NATIVE
 
     def _block(self, arr, H, W, y0, y1, x0, x1):
         py0, py1 = max(0, y0 - PAD), min(H, y1 + PAD)
@@ -38,9 +52,10 @@ class SuperRes:
         x = patch.transpose(2, 0, 1)[None].astype(np.float32)
         y = self.sess.run(None, {self.iname: x})[0][0].transpose(1, 2, 0)
         y = np.clip(y * 255.0 + 0.5, 0, 255).astype(np.uint8)
-        h = (y1 - y0) * NATIVE
-        w = (x1 - x0) * NATIVE
-        s = PAD * NATIVE
+        n = self.native
+        h = (y1 - y0) * n
+        w = (x1 - x0) * n
+        s = PAD * n
         return y[s:s + h, s:s + w]
 
     def run(self, img, scale=4, progress=None, should_stop=None):
@@ -48,7 +63,8 @@ class SuperRes:
         img = img.convert("RGB")
         arr = np.asarray(img, dtype=np.float32) / 255.0
         H, W, _ = arr.shape
-        out = np.zeros((H * NATIVE, W * NATIVE, 3), dtype=np.uint8)
+        n = self.native
+        out = np.zeros((H * n, W * n, 3), dtype=np.uint8)
         ys = list(range(0, H, TILE))
         xs = list(range(0, W, TILE))
         total = len(ys) * len(xs)
@@ -59,13 +75,13 @@ class SuperRes:
                 if should_stop and should_stop():
                     raise Cancelled()
                 x1 = min(W, x0 + TILE)
-                out[y0 * NATIVE:y1 * NATIVE, x0 * NATIVE:x1 * NATIVE] = self._block(
+                out[y0 * n:y1 * n, x0 * n:x1 * n] = self._block(
                     arr, H, W, y0, y1, x0, x1
                 )
                 i += 1
                 progress(i / total, f"超分推理 {i}/{total} 块")
         res = Image.fromarray(out, "RGB")
-        if scale != NATIVE:
+        if scale != n:
             tw = int(round(W * scale))
             th = int(round(H * scale))
             res = res.resize((tw, th), Image.LANCZOS)

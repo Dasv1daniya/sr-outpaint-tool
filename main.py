@@ -39,11 +39,46 @@ from core.outpaint import Outpainter
 
 Image.MAX_IMAGE_PIXELS = None
 
-MODEL_SR = os.path.join(BASE, "models", "RealESRGAN_x4plus_anime_6B.onnx")
-MODEL_LAMA = os.path.join(BASE, "models", "lama-manga-dynamic.onnx")
+MODEL_DIR = os.path.join(BASE, "models")
+MODEL_LAMA = os.path.join(MODEL_DIR, "lama-manga-dynamic.onnx")
 THREADS = min(os.cpu_count() or 4, 20)
 
-SCALES = [("4x（原生模型）", 4), ("3x（4x 下采样）", 3), ("2x（4x 下采样）", 2)]
+# 文件名 -> (显示名, 原生倍率)；不认识的模型也能用，只是名字取文件名、倍率按 4x 猜
+MODEL_HINTS = {
+    "RealESRGAN_x4plus_anime_6B.onnx": ("Real-ESRGAN anime 6B · 二次元", 4),
+    "realesrgan_x4plus_anime_6B.onnx": ("Real-ESRGAN anime 6B · 二次元", 4),
+    "RealESRGAN_x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
+    "realesrgan_x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
+    "real-esrgan-x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
+    "realesr-general-x4v3.onnx": ("Real-ESRGAN general v3 · 轻量", 4),
+    "4x-UltraSharp.onnx": ("4x-UltraSharp · 锐利", 4),
+    "4x_NMKD-Siax_200k.onnx": ("4x NMKD Siax · 均衡", 4),
+    "RealCUGAN_x4.onnx": ("Real-CUGAN x4 · 番剧", 4),
+}
+
+
+def list_sr_models():
+    """扫描 models/*.onnx（跳过扩图模型），返回 [(显示名, 路径, 原生倍率)]。"""
+    found = []
+    if os.path.isdir(MODEL_DIR):
+        for fn in sorted(os.listdir(MODEL_DIR)):
+            low = fn.lower()
+            if not low.endswith(".onnx") or "lama" in low:
+                continue
+            label, native = MODEL_HINTS.get(fn, (os.path.splitext(fn)[0], 4))
+            found.append((label, os.path.join(MODEL_DIR, fn), native))
+    if not found:
+        found.append(("（models 里没有超分模型）", "", 4))
+    return found
+
+
+def scale_options(native):
+    """原生倍率 + 以其为基的下采样档位。"""
+    opts = [(f"{native}x（原生）", native)]
+    for s in (3, 2):
+        if s < native:
+            opts.append((f"{s}x（{native}x 下采样）", s))
+    return opts
 RATIOS = [
     ("16:10  (2560×1600)", 1.6, "16x10"),
     ("16:9   (2560×1440)", 16 / 9, "16x9"),
@@ -729,22 +764,36 @@ class App:
         right = self._param_card(sr)
         right.grid(row=0, column=1, sticky="new", padx=(12, 0))
         right.columnconfigure(0, weight=1, minsize=80)
-        right.rowconfigure(3, weight=1)
-        ttk.Label(right, text="放大倍数").grid(row=0, column=0, sticky="w", pady=(2, 4))
-        self.scale_var = tk.StringVar(value=SCALES[0][0])
-        ttk.Combobox(
-            right, textvariable=self.scale_var, values=[s[0] for s in SCALES],
-            state="readonly", width=14,
-        ).grid(row=0, column=1, sticky="e", pady=(2, 4))
+        right.rowconfigure(4, weight=1)
+
+        self.models = list_sr_models()
+        self.model_var = tk.StringVar(value=self.models[0][0])
+        ttk.Label(right, text="模型").grid(row=0, column=0, sticky="w", pady=(2, 4))
+        cb_model = ttk.Combobox(
+            right, textvariable=self.model_var, values=[m[0] for m in self.models],
+            state="readonly", width=17,
+        )
+        cb_model.grid(row=0, column=1, sticky="e", pady=(2, 4))
+        cb_model.bind("<<ComboboxSelected>>", lambda e: self._refresh_scales())
+
+        ttk.Label(right, text="放大倍数").grid(row=1, column=0, sticky="w", pady=(2, 4))
+        self.scale_opts = []
+        self.scale_var = tk.StringVar(value="")
+        self.scale_cb = ttk.Combobox(
+            right, textvariable=self.scale_var, state="readonly", width=14,
+        )
+        self.scale_cb.grid(row=1, column=1, sticky="e", pady=(2, 4))
+
         ttk.Label(
             right,
-            text="4x 为模型原生输出；2x / 3x 由 4x 结果 Lanczos 下采样。",
+            text="倍率默认按模型原生输出；更小的倍率由原生结果 Lanczos 下采样。",
             style="Soft.TLabel", wraplength=300, justify="left",
-        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.sr_start, self.sr_stop = self._action_row(
-            right, 2, "开始超分", lambda: self._start("sr")
+            right, 3, "开始超分", lambda: self._start("sr")
         )
-        self._tip(right, 4)
+        self._tip(right, 5)
+        self._refresh_scales()
 
         # ---- 扩图 ----
         op = ttk.Frame(nb, style="Card.TFrame", padding=(0, 12, 0, 0))
@@ -900,6 +949,23 @@ class App:
                                  + "\n\n完整信息见日志窗口或 运行日志.txt")
 
     # ---------------- 任务 ----------------
+    def _current_model(self):
+        """返回 (模型路径, 原生倍率)。"""
+        label = self.model_var.get()
+        for name, path, native in self.models:
+            if name == label:
+                return path, native
+        return "", 4
+
+    def _refresh_scales(self):
+        """模型变了就重建倍率下拉。"""
+        _, native = self._current_model()
+        self.scale_opts = scale_options(native)
+        labels = [s[0] for s in self.scale_opts]
+        self.scale_cb.configure(values=labels)
+        if self.scale_var.get() not in labels:
+            self.scale_var.set(labels[0])
+
     def _start(self, kind):
         if self.busy:
             return
@@ -917,7 +983,8 @@ class App:
         self._out_dir_value = out_dir
         try:
             if kind == "sr":
-                self.scale = dict(SCALES)[self.scale_var.get()]
+                self.scale = dict(self.scale_opts)[self.scale_var.get()]
+                self.sr_model_path = self._current_model()[0]
             else:
                 self.ratio, self.ratio_tag = self._parse_ratio()
                 self.low_w = dict(QUALITY)[self.quality_var.get()]
@@ -987,8 +1054,8 @@ class App:
             img.load()
             self._log(f"  尺寸 {img.size[0]}x{img.size[1]}")
             if model is None:
-                self._log("  加载超分模型…")
-                model = SuperRes(MODEL_SR, THREADS, self._log)
+                self._log(f"  加载超分模型 {os.path.basename(self.sr_model_path) or '（未选择）'}…")
+                model = SuperRes(self.sr_model_path, THREADS, self._log)
             out = model.run(
                 img,
                 self.scale,

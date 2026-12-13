@@ -115,7 +115,9 @@ python tools/fetch_models.py --only x4plus
 | Real-CUGAN 2x denoise3x | 2x | 5.0 MB | 番剧向、强降噪 |
 | Real-CUGAN 4x denoise3x | 4x | 5.4 MB | 番剧向、线条干净 |
 
-仓库里已经预置了上面 5 个模型（`models/*.onnx`，走 Git LFS）。
+仓库里已经预置了上面 5 个模型（`models/*.onnx`，走 Git LFS）。同一张图、同一组参数下五者的实际差别（上排文字、下排人脸，均为 4x 输出后等比缩放到同尺寸）：
+
+![五个模型横向对比](docs/models-compare.png)
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 

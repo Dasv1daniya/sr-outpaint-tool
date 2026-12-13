@@ -13,7 +13,9 @@
 | 通道顺序 | RGB（不是 BGR） |
 | 无动态 batch | 固定 batch=1 即可 |
 
-倍率不用告诉我，程序启动时会用一张 8×8 的探针图跑一次，从输出尺寸反推原生倍率。
+倍率不用告诉我，程序启动时会依次试 64/32/8 的探针图，从输出尺寸反推原生倍率。
+
+带额外输入（比如 Real-CUGAN 的 `alpha` 标量）或输出 `uint8` 的导出也能用：程序会自动补 `alpha=1.0`，并把 `uint8` 输出按 0~255 归一化。
 
 ## 现成的候选
 
@@ -23,14 +25,17 @@ python tools/fetch_models.py           # 全部下载
 python tools/fetch_models.py --only UltraSharp
 ```
 
-| 文件名 | 风格 | 适合 |
-|---|---|---|
-| `RealESRGAN_x4plus_anime_6B.onnx` | 二次元、线条重、磨皮 | 动漫壁纸（现用） |
-| `RealESRGAN_x4plus.onnx` | 通用，保留照片纹理 | 真人照片、风景 |
-| `4x-UltraSharp.onnx` | 更锐、更数码 | 建筑、游戏截图 |
-| `realesr-general-x4v3.onnx` | 轻量、快 | 日常批量 |
+| 文件名 | 原生倍率 | 风格 | 适合 |
+|---|---|---|---|
+| `RealESRGAN_x4plus_anime_6B.onnx` | 4x | 线条描重、磨皮、块面矢量化 | 动漫壁纸（默认） |
+| `RealESRGAN_x4plus.onnx` | 4x | 通用，保留皮肤毛孔与织物纹理 | 真人照片、风景 |
+| `realesr-general-x4v3.onnx` | 4x | 轻量（2.4MB），速度约快 10 倍 | 日常批量、预览 |
+| `realcugan-up2x-denoise3x.onnx` | 2x | 番剧向，强降噪，线条干净 | 低清动漫截图 |
+| `realcugan-up4x-denoise3x.onnx` | 4x | 番剧向，噪点少、边缘硬 | 动漫壁纸（替代 anime 6B） |
 
-下载不到时可以手动去 HuggingFace 搜索同名仓库，把 `.onnx` 放进本目录即可。
+实测参考（480×320 输入、20 线程 CPU、4 倍输出）：`realesr-general-x4v3` 1.7 s / `Real-CUGAN 4x` 2.4 s / `anime 6B` 7.2 s / `RealESRGAN_x4plus` 23.6 s。
+
+下载不到时可以手动去 HuggingFace 搜索同名仓库，把 `.onnx` 放进本目录即可；国内网络可用 `https://hf-mirror.com` 镜像（脚本里已经优先用它）。
 
 ## 想用自己训练 / 官方 .pth 模型
 

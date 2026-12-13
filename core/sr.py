@@ -24,19 +24,46 @@ class SuperRes:
         self.sess = ort.InferenceSession(
             model_path, sess_options=so, providers=["CPUExecutionProvider"]
         )
-        self.iname = self.sess.get_inputs()[0].name
+        self.inputs = self.sess.get_inputs()
+        self.iname = self.inputs[0].name
+        self.out_u8 = self.sess.get_outputs()[0].type == "tensor(uint8)"
         self.native = self._probe_scale()
         self.log(f"  模型原生倍率 {self.native}x")
 
+    def _feeds(self, x):
+        """组装输入；个别导出（如 Real-CUGAN）除图像外还要一个 alpha 标量。"""
+        feeds = {self.iname: x}
+        for spec in self.inputs[1:]:
+            name = spec.name.lower()
+            if "alpha" in name:
+                feeds[spec.name] = np.array(1.0, dtype=np.float32)
+            elif spec.type == "tensor(float)":
+                shape = [1 if d in (None, "batch") else d for d in spec.shape] if spec.shape else []
+                feeds[spec.name] = np.zeros(shape or (), dtype=np.float32)
+            else:
+                feeds[spec.name] = np.zeros(spec.shape or (), dtype=np.int64)
+        return feeds
+
+    def _run(self, x):
+        """跑一次并统一成 0~1 的 float32 数组（H, W, 3）。"""
+        y = self.sess.run(None, self._feeds(x))[0][0].transpose(1, 2, 0)
+        y = y.astype(np.float32)
+        if self.out_u8:
+            return y / 255.0
+        if y.max() > 1.5:
+            return y / 255.0
+        return y
+
     def _probe_scale(self):
-        """跑一张 8x8 的零图，根据输出尺寸推断原生倍率。"""
-        try:
-            out = self.sess.run(None, {self.iname: np.zeros((1, 3, 8, 8), np.float32)})[0]
-            scale = int(round(out.shape[2] / 8.0))
-            if 1 <= scale <= 16:
-                return scale
-        except Exception:
-            pass
+        """用不同尺寸的零图试跑，按输出/输入边长比推断原生倍率。"""
+        for size in (64, 32, 8):
+            try:
+                out = self._run(np.zeros((1, 3, size, size), np.float32))
+                scale = int(round(out.shape[0] / float(size)))
+                if 1 <= scale <= 16:
+                    return scale
+            except Exception:
+                continue
         return DEFAULT_NATIVE
 
     def _block(self, arr, H, W, y0, y1, x0, x1):
@@ -50,8 +77,7 @@ class SuperRes:
         pad_r = pw - patch.shape[1] - pad_l
         patch = np.pad(patch, ((pad_t, pad_b), (pad_l, pad_r), (0, 0)), mode="reflect")
         x = patch.transpose(2, 0, 1)[None].astype(np.float32)
-        y = self.sess.run(None, {self.iname: x})[0][0].transpose(1, 2, 0)
-        y = np.clip(y * 255.0 + 0.5, 0, 255).astype(np.uint8)
+        y = np.clip(self._run(x) * 255.0 + 0.5, 0, 255).astype(np.uint8)
         n = self.native
         h = (y1 - y0) * n
         w = (x1 - x0) * n

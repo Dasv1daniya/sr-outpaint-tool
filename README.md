@@ -107,12 +107,15 @@ python tools/fetch_models.py              # 全部下载
 python tools/fetch_models.py --only x4plus
 ```
 
-| 模型 | 风格 | 适合 |
-|---|---|---|
-| Real-ESRGAN anime 6B（现用） | 线条重、磨皮、二次元 | 动漫壁纸 |
-| Real-ESRGAN x4plus | 通用，保留照片纹理 | 真人照片、风景 |
-| 4x-UltraSharp | 更锐、更数码 | 建筑、游戏截图 |
-| realesr-general-x4v3 | 轻量、快 | 日常批量 |
+| 模型 | 原生倍率 | 体积 | 风格 |
+|---|---|---|---|
+| Real-ESRGAN anime 6B | 4x | 18 MB | 线条重、磨皮，动漫壁纸（默认） |
+| Real-ESRGAN x4plus | 4x | 33 MB | 通用，保留皮肤与织物纹理，照片首选 |
+| Real-ESRGAN general x4v3 | 4x | 2.4 MB | 轻量，速度快约 10 倍 |
+| Real-CUGAN 2x denoise3x | 2x | 5.0 MB | 番剧向、强降噪 |
+| Real-CUGAN 4x denoise3x | 4x | 5.4 MB | 番剧向、线条干净 |
+
+仓库里已经预置了上面 5 个模型（`models/*.onnx`，走 Git LFS）。
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 

@@ -45,23 +45,42 @@ THREADS = min(os.cpu_count() or 4, 20)
 
 # 文件名 -> (显示名, 原生倍率)；不认识的模型也能用，只是名字取文件名、倍率按 4x 猜
 MODEL_HINTS = {
-    "RealESRGAN_x4plus_anime_6B.onnx": ("Real-ESRGAN anime 6B · 二次元", 4),
-    "realesrgan_x4plus_anime_6B.onnx": ("Real-ESRGAN anime 6B · 二次元", 4),
-    "RealESRGAN_x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
-    "realesrgan_x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
-    "real-esrgan-x4plus.onnx": ("Real-ESRGAN x4plus · 通用", 4),
-    "realesr-general-x4v3.onnx": ("Real-ESRGAN general v3 · 轻量", 4),
-    "4x-UltraSharp.onnx": ("4x-UltraSharp · 锐利", 4),
-    "4x_NMKD-Siax_200k.onnx": ("4x NMKD Siax · 均衡", 4),
-    "RealCUGAN_x4.onnx": ("Real-CUGAN x4 · 番剧", 4),
+    "RealESRGAN_x4plus_anime_6B.onnx": ("anime 6B · 二次元", 4),
+    "realesrgan_x4plus_anime_6B.onnx": ("anime 6B · 二次元", 4),
+    "RealESRGAN_x4plus.onnx": ("x4plus · 通用", 4),
+    "realesrgan_x4plus.onnx": ("x4plus · 通用", 4),
+    "real-esrgan-x4plus.onnx": ("x4plus · 通用", 4),
+    "realesr-general-x4v3.onnx": ("general x4v3 · 轻量", 4),
+    "realcugan-up2x-denoise3x.onnx": ("CUGAN 2x · 番剧", 2),
+    "realcugan-up4x-denoise3x.onnx": ("CUGAN 4x · 番剧", 4),
+    "realcugan-up2x-conservative.onnx": ("CUGAN 2x 保守 · 番剧", 2),
+    "realcugan-up4x-conservative.onnx": ("CUGAN 4x 保守 · 番剧", 4),
+    "4x-UltraSharp.onnx": ("UltraSharp · 锐利", 4),
+    "4x_NMKD-Siax_200k.onnx": ("NMKD Siax · 均衡", 4),
+    "RealCUGAN_x4.onnx": ("CUGAN x4 · 番剧", 4),
 }
+
+# 下拉框里排在最前面的模型（没出现的按文件名排在后面）
+MODEL_ORDER = [
+    "RealESRGAN_x4plus_anime_6B.onnx",
+    "RealESRGAN_x4plus.onnx",
+    "realesr-general-x4v3.onnx",
+    "realcugan-up4x-denoise3x.onnx",
+    "realcugan-up2x-denoise3x.onnx",
+]
 
 
 def list_sr_models():
     """扫描 models/*.onnx（跳过扩图模型），返回 [(显示名, 路径, 原生倍率)]。"""
     found = []
     if os.path.isdir(MODEL_DIR):
-        for fn in sorted(os.listdir(MODEL_DIR)):
+        def _key(fn):
+            try:
+                return (MODEL_ORDER.index(fn), fn.lower())
+            except ValueError:
+                return (len(MODEL_ORDER), fn.lower())
+
+        for fn in sorted(os.listdir(MODEL_DIR), key=_key):
             low = fn.lower()
             if not low.endswith(".onnx") or "lama" in low:
                 continue

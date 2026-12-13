@@ -30,23 +30,31 @@ MODEL_DIR = os.path.join(BASE, "models")
 # name(落地文件名) -> 说明 + 候选 URL
 MANIFEST = {
     "RealESRGAN_x4plus.onnx": {
-        "desc": "Real-ESRGAN x4plus 通用版（照片向，纹理保留比 anime 版好）",
+        "desc": "Real-ESRGAN x4plus 通用版（照片向，皮肤/纹理保留比 anime 版好）",
         "urls": [
-            "https://huggingface.co/qualcomm/Real-ESRGAN-x4plus/resolve/main/Real-ESRGAN-x4plus.onnx",
-            "https://huggingface.co/moonbox-dev/Real-ESRGAN-ONNX/resolve/main/RealESRGAN_x4plus.onnx",
-            "https://huggingface.co/bukuroo/RealESRGAN-ONNX/resolve/main/RealESRGAN_x4plus.onnx",
-        ],
-    },
-    "4x-UltraSharp.onnx": {
-        "desc": "4x-UltraSharp（更锐、更数码，适合建筑/游戏截图）",
-        "urls": [
-            "https://huggingface.co/UmeAiRT/ComfyUI-Auto-Installer-Assets/resolve/main/models/onnx/4x-UltraSharp.onnx",
+            "https://hf-mirror.com/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx",
+            "https://huggingface.co/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx",
         ],
     },
     "realesr-general-x4v3.onnx": {
-        "desc": "Real-ESRGAN general v3（轻量，速度快，可配 denoise 强度）",
+        "desc": "Real-ESRGAN general v3（2.4MB 轻量版，比 x4plus 快一个数量级）",
         "urls": [
-            "https://huggingface.co/moonbox-dev/Real-ESRGAN-ONNX/resolve/main/realesr-general-x4v3.onnx",
+            "https://hf-mirror.com/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/realesr-general-x4v3.onnx",
+            "https://huggingface.co/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/realesr-general-x4v3.onnx",
+        ],
+    },
+    "realcugan-up2x-denoise3x.onnx": {
+        "desc": "Real-CUGAN 2x denoise3x（番剧向，原生 2x，降噪强）",
+        "urls": [
+            "https://hf-mirror.com/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up2x-latest-denoise3x.onnx",
+            "https://huggingface.co/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up2x-latest-denoise3x.onnx",
+        ],
+    },
+    "realcugan-up4x-denoise3x.onnx": {
+        "desc": "Real-CUGAN 4x denoise3x（番剧向，线条干净、噪点少）",
+        "urls": [
+            "https://hf-mirror.com/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up4x-latest-denoise3x.onnx",
+            "https://huggingface.co/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up4x-latest-denoise3x.onnx",
         ],
     },
 }

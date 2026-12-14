@@ -8,6 +8,7 @@
 - **扩图**：LaMa 图像修复模型，按比例向四周扩展画布并补全内容
 - **纯 CPU**：基于 onnxruntime，无需显卡
 - **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理；浅蓝到粉的渐变主题，窗口按内容与屏幕自动定尺寸
+- **大图预检**：处理前估算输入、输出尺寸和内存占用；输入超过 50 MP、输出超过 40 MP 或预计工作内存超过 1.5 GiB 时，可确认继续或取消
 
 ![超分页](docs/ui-sr.png)
 ![扩图页](docs/ui-outpaint.png)
@@ -106,6 +107,10 @@ python tools/fetch_models.py --list       # 看内置清单
 python tools/fetch_models.py              # 全部下载
 python tools/fetch_models.py --only x4plus
 ```
+
+自定义 URL 下载也必须提供文件名对应的 SHA-256，校验通过后才会替换模型文件：
+
+命令格式：`python tools/fetch_models.py --url <文件名>=<URL> --sha256 <文件名>=<64位SHA-256>`（尖括号内替换为实际值）。
 
 | 模型 | 原生倍率 | 体积 | 风格 |
 |---|---|---|---|

@@ -15,8 +15,6 @@ import onnxruntime as ort
 
 from . import Cancelled
 
-Image.MAX_IMAGE_PIXELS = None
-
 
 def vblur(a, sigma):
     """仅垂直方向高斯模糊, a: (H,W,3)"""

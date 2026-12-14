@@ -37,11 +37,16 @@ from core import Cancelled
 from core.sr import SuperRes
 from core.outpaint import Outpainter
 
-Image.MAX_IMAGE_PIXELS = None
-
 MODEL_DIR = os.path.join(BASE, "models")
 MODEL_LAMA = os.path.join(MODEL_DIR, "lama-manga-dynamic.onnx")
 THREADS = min(os.cpu_count() or 4, 20)
+
+# Start with a warning before workloads likely to use a large amount of memory.
+# These are soft limits: the user can confirm and continue after seeing the estimate.
+PREFLIGHT_MAX_INPUT_PIXELS = 50_000_000
+PREFLIGHT_MAX_OUTPUT_PIXELS = 40_000_000
+PREFLIGHT_MAX_ESTIMATED_MEMORY = 1536 * 1024 * 1024
+OUTPAINT_ESTIMATED_BYTES_PER_OUTPUT_PIXEL = 192
 
 # 文件名 -> (显示名, 原生倍率)；不认识的模型也能用，只是名字取文件名、倍率按 4x 猜
 MODEL_HINTS = {
@@ -985,6 +990,93 @@ class App:
         if self.scale_var.get() not in labels:
             self.scale_var.set(labels[0])
 
+    @staticmethod
+    def _format_bytes(size):
+        if size >= 1024 ** 3:
+            return f"{size / (1024 ** 3):.1f} GiB"
+        return f"{size / (1024 ** 2):.0f} MiB"
+
+    def _preflight(self, files, kind):
+        """Inspect image headers and ask before unusually large workloads."""
+        risky = []
+        if kind == "sr":
+            _, native = self._current_model()
+            native = max(1, int(native))
+            scale = max(1, int(self.scale))
+
+        for path in files:
+            try:
+                # Read dimensions without decoding the full image into memory.
+                with Image.open(path) as image:
+                    width, height = image.size
+            except Exception as exc:
+                messagebox.showerror(
+                    "图片预检失败",
+                    f"无法读取图片尺寸：\n{os.path.basename(path)}\n\n{exc}",
+                )
+                return False
+
+            input_pixels = width * height
+            if kind == "sr":
+                output_width = int(round(width * scale))
+                output_height = int(round(height * scale))
+                # The model's native-size result exists before any downsampling.
+                work_per_input_pixel = (
+                    15 + 3 * native * native
+                    + (3 * scale * scale if scale != native else 0)
+                )
+                estimated_memory = input_pixels * work_per_input_pixel + 64 * 1024 ** 2
+            else:
+                cur_ratio = width / height
+                no_extension = abs(self.ratio - cur_ratio) / cur_ratio < 1e-4
+                if no_extension:
+                    output_width, output_height = width, height
+                elif self.ratio > cur_ratio:
+                    output_width = int(round(height * self.ratio))
+                    output_height = height
+                else:
+                    output_width = width
+                    output_height = int(round(width / self.ratio))
+                if no_extension:
+                    estimated_memory = input_pixels * 6 + 64 * 1024 ** 2
+                else:
+                    estimated_memory = (
+                        input_pixels * 15
+                        + output_width * output_height * OUTPAINT_ESTIMATED_BYTES_PER_OUTPUT_PIXEL
+                        + 64 * 1024 ** 2
+                    )
+
+            output_pixels = output_width * output_height
+            reasons = []
+            if input_pixels > PREFLIGHT_MAX_INPUT_PIXELS:
+                reasons.append("输入像素超过 50 MP")
+            if output_pixels > PREFLIGHT_MAX_OUTPUT_PIXELS:
+                reasons.append("输出像素超过 40 MP")
+            if estimated_memory > PREFLIGHT_MAX_ESTIMATED_MEMORY:
+                reasons.append("预计工作内存超过 1.5 GiB")
+            if reasons:
+                risky.append(
+                    f"{os.path.basename(path)}："
+                    f"输入 {width}×{height} ({input_pixels / 1_000_000:.1f} MP)，"
+                    f"输出约 {output_width}×{output_height} ({output_pixels / 1_000_000:.1f} MP)，"
+                    f"预计工作内存 {self._format_bytes(estimated_memory)}；"
+                    f"{', '.join(reasons)}"
+                )
+
+        if not risky:
+            return True
+
+        shown = risky[:8]
+        message = (
+            "这些图片可能占用较多内存，处理期间也可能变慢。\n"
+            "内存数值是估算值；任务会逐张处理。超分估算按界面标注的模型倍率计算，自定义模型可能不同。\n\n"
+            + "\n".join(shown)
+        )
+        if len(risky) > len(shown):
+            message += f"\n……另有 {len(risky) - len(shown)} 张图片超过预检阈值。"
+        message += "\n\n仍要继续吗？"
+        return messagebox.askyesno("大图处理预检", message)
+
     def _start(self, kind):
         if self.busy:
             return
@@ -1009,6 +1101,9 @@ class App:
                 self.low_w = dict(QUALITY)[self.quality_var.get()]
         except Exception as e:
             messagebox.showinfo("提示", str(e))
+            return
+
+        if not self._preflight(files, kind):
             return
 
         self.busy = True

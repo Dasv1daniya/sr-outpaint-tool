@@ -22,20 +22,27 @@
 ```bash
 python tools/fetch_models.py --list    # 看清单
 python tools/fetch_models.py           # 全部下载
+python tools/fetch_models.py --only NomosWebPhoto
+python tools/fetch_models.py --only Siax
 python tools/fetch_models.py --only UltraSharp
 ```
 
 | 文件名 | 原生倍率 | 风格 | 适合 |
 |---|---|---|---|
 | `RealESRGAN_x4plus_anime_6B.onnx` | 4x | 线条描重、磨皮、块面矢量化 | 动漫壁纸（默认） |
-| `RealESRGAN_x4plus.onnx` | 4x | 通用，保留皮肤毛孔与织物纹理 | 真人照片、风景 |
+| `RealESRGAN_x4plus.onnx` | 4x | 写实照片向，保留皮肤毛孔与织物纹理 | 真人照片、风景 |
+| `4xNomosWebPhoto_RealPLKSR.onnx` | 4x | 写实照片/视频，细节自然；CC BY 4.0 | 照片、人像、视频画面 |
+| `4x-NMKD-Siax_200k.onnx` | 4x | 自然纹理与轻度压缩修复；WTFPL | 清晰或轻度压缩的照片 |
+| `4x-UltraSharp.onnx` | 4x | 高锐度、强调边缘细节；CC BY-NC-SA 4.0 | 仅非商业使用；喜欢锐化效果时 |
 | `realesr-general-x4v3.onnx` | 4x | 轻量（2.4MB），速度约快 10 倍 | 日常批量、预览 |
 | `realcugan-up2x-denoise3x.onnx` | 2x | 番剧向，强降噪，线条干净 | 低清动漫截图 |
 | `realcugan-up4x-denoise3x.onnx` | 4x | 番剧向，噪点少、边缘硬 | 动漫壁纸（替代 anime 6B） |
 
 实测参考（480×320 输入、20 线程 CPU、4 倍输出）：`realesr-general-x4v3` 1.7 s / `Real-CUGAN 4x` 2.4 s / `anime 6B` 7.2 s / `RealESRGAN_x4plus` 23.6 s。
 
-下载不到时可以手动去 HuggingFace 搜索同名仓库，把 `.onnx` 放进本目录即可；国内网络可用 `https://hf-mirror.com` 镜像（脚本里已经优先用它）。
+可选模型默认不随仓库打包；分别运行 `--only NomosWebPhoto`、`--only Siax` 或 `--only UltraSharp` 下载，校验通过后重启工具即可选择。国内网络可用 `https://hf-mirror.com` 镜像（脚本里已经优先使用）。
+
+许可与来源：NomosWebPhoto RealPLKSR 由 Phhofm 发布、kortique 转为 ONNX，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；NMKD Siax 原模型由 Nmkd 发布，使用 [WTFPL](http://www.wtfpl.net/)；UltraSharp 由 Kim2091 发布，使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业使用，署名并以相同方式共享衍生作品。模型文件从 [kortique/photoview-ai-models](https://huggingface.co/kortique/photoview-ai-models) 下载。
 
 ## 想用自己训练 / 官方 .pth 模型
 
@@ -60,6 +67,6 @@ torch.onnx.export(
 
 导出后重启工具，下拉框里就会出现「我的模型」。
 
-## 关于 2x / 3x
+## 输出倍率
 
-倍率下拉里的 2x、3x 是用原生倍率的结果 **Lanczos 下采样**得到的，不是模型原生输出。想要真正原生的 2x，就放一个 2x 的 ONNX，下拉框会自动变成「2x（原生）」。
+倍率下拉里低于原生倍率的输出都由模型原生结果 **Lanczos 下采样**得到，不是模型原生输出。例如 4x 模型可输出 4x、3x、2.5x、2x、1.5x 或 1x；2x 模型可输出 2x、1.5x 或 1x。想要真正原生的 2x，就选择 2x ONNX 模型。

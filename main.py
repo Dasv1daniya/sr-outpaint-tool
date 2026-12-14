@@ -52,15 +52,17 @@ OUTPAINT_ESTIMATED_BYTES_PER_OUTPUT_PIXEL = 192
 MODEL_HINTS = {
     "RealESRGAN_x4plus_anime_6B.onnx": ("anime 6B · 二次元", 4),
     "realesrgan_x4plus_anime_6B.onnx": ("anime 6B · 二次元", 4),
-    "RealESRGAN_x4plus.onnx": ("x4plus · 通用", 4),
-    "realesrgan_x4plus.onnx": ("x4plus · 通用", 4),
-    "real-esrgan-x4plus.onnx": ("x4plus · 通用", 4),
+    "RealESRGAN_x4plus.onnx": ("x4plus · 照片写实", 4),
+    "realesrgan_x4plus.onnx": ("x4plus · 照片写实", 4),
+    "real-esrgan-x4plus.onnx": ("x4plus · 照片写实", 4),
+    "4xNomosWebPhoto_RealPLKSR.onnx": ("照片写实 · Nomos", 4),
+    "4x-NMKD-Siax_200k.onnx": ("细节纹理 · Siax", 4),
+    "4x-UltraSharp.onnx": ("UltraSharp · 非商用", 4),
     "realesr-general-x4v3.onnx": ("general x4v3 · 轻量", 4),
     "realcugan-up2x-denoise3x.onnx": ("CUGAN 2x · 番剧", 2),
     "realcugan-up4x-denoise3x.onnx": ("CUGAN 4x · 番剧", 4),
     "realcugan-up2x-conservative.onnx": ("CUGAN 2x 保守 · 番剧", 2),
     "realcugan-up4x-conservative.onnx": ("CUGAN 4x 保守 · 番剧", 4),
-    "4x-UltraSharp.onnx": ("UltraSharp · 锐利", 4),
     "4x_NMKD-Siax_200k.onnx": ("NMKD Siax · 均衡", 4),
     "RealCUGAN_x4.onnx": ("CUGAN x4 · 番剧", 4),
 }
@@ -69,6 +71,9 @@ MODEL_HINTS = {
 MODEL_ORDER = [
     "RealESRGAN_x4plus_anime_6B.onnx",
     "RealESRGAN_x4plus.onnx",
+    "4xNomosWebPhoto_RealPLKSR.onnx",
+    "4x-NMKD-Siax_200k.onnx",
+    "4x-UltraSharp.onnx",
     "realesr-general-x4v3.onnx",
     "realcugan-up4x-denoise3x.onnx",
     "realcugan-up2x-denoise3x.onnx",
@@ -97,11 +102,11 @@ def list_sr_models():
 
 
 def scale_options(native):
-    """原生倍率 + 以其为基的下采样档位。"""
-    opts = [(f"{native}x（原生）", native)]
-    for s in (3, 2):
+    """Native output plus common Lanczos downsampling ratios."""
+    opts = [(f"{native:g}x（原生）", native)]
+    for s in (4, 3, 2.5, 2, 1.5, 1):
         if s < native:
-            opts.append((f"{s}x（{native}x 下采样）", s))
+            opts.append((f"{s:g}x（{native:g}x 下采样）", s))
     return opts
 RATIOS = [
     ("16:10  (2560×1600)", 1.6, "16x10"),
@@ -1012,7 +1017,7 @@ class App:
             else:
                 sr_estimate_note = "\n超分峰值内存按界面登记的模型倍率估算。"
             native = max(1, int(native))
-            scale = max(1, int(self.scale))
+            scale = max(1.0, float(self.scale))
 
         for path in files:
             try:

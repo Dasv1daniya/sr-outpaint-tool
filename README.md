@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **超分**：内置 Real-ESRGAN x4plus anime 6B，界面里可**切换多个 ONNX 模型**（丢进 `models/` 即出现），倍率按模型原生倍率自动适配，也支持 2x / 3x 下采样输出
+- **超分**：内置 Real-ESRGAN x4plus anime 6B，界面里可**切换多个 ONNX 模型**（丢进 `models/` 即出现），倍率按模型原生倍率自动适配，也支持 1x / 1.5x / 2x / 2.5x / 3x 输出
 - **扩图**：LaMa 图像修复模型，按比例向四周扩展画布并补全内容
 - **纯 CPU**：基于 onnxruntime，无需显卡
 - **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理；浅蓝到粉的渐变主题，窗口按内容与屏幕自动定尺寸
@@ -106,6 +106,9 @@ tools/
 python tools/fetch_models.py --list       # 看内置清单
 python tools/fetch_models.py              # 全部下载
 python tools/fetch_models.py --only x4plus
+python tools/fetch_models.py --only NomosWebPhoto
+python tools/fetch_models.py --only Siax
+python tools/fetch_models.py --only UltraSharp
 ```
 
 自定义 URL 下载也必须提供文件名对应的 SHA-256，校验通过后才会替换模型文件：
@@ -115,16 +118,21 @@ python tools/fetch_models.py --only x4plus
 | 模型 | 原生倍率 | 体积 | 风格 |
 |---|---|---|---|
 | Real-ESRGAN anime 6B | 4x | 18 MB | 线条重、磨皮，动漫壁纸（默认） |
-| Real-ESRGAN x4plus | 4x | 33 MB | 通用，保留皮肤与织物纹理，照片首选 |
+| Real-ESRGAN x4plus | 4x | 33 MB | 写实照片向，保留皮肤与织物纹理 |
+| NomosWebPhoto RealPLKSR | 4x | 29.9 MB | 写实照片/视频，细节自然（可选下载） |
+| NMKD Siax | 4x | 67.1 MB | 自然纹理和轻度压缩修复（可选下载） |
+| UltraSharp | 4x | 67.1 MB | 锐化细节；仅限非商业用途（可选下载） |
 | Real-ESRGAN general x4v3 | 4x | 2.4 MB | 轻量，速度快约 10 倍 |
 | Real-CUGAN 2x denoise3x | 2x | 5.0 MB | 番剧向、强降噪 |
 | Real-CUGAN 4x denoise3x | 4x | 5.4 MB | 番剧向、线条干净 |
 
-仓库里已经预置了上面 5 个模型（`models/*.onnx`，走 Git LFS）。同一张图、同一组参数下五者的实际差别（上排文字、下排人脸，均为 4x 输出后等比缩放到同尺寸）：
+仓库里已经预置基础 5 个模型（`models/*.onnx`，走 Git LFS）；NomosWebPhoto、Siax 和 UltraSharp 是可选下载。基础五个模型的同图对比（上排文字、下排人脸，均为 4x 输出后等比缩放到同尺寸）：
 
 ![五个模型横向对比](docs/models-compare.png)
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
+
+可选模型不会随仓库打包；下载前请查看各自许可。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
 
 ## 许可
 

@@ -7,10 +7,14 @@
 一、功能
 ────────────────────────────────
 1) 超分
-   - 模型：Real-ESRGAN anime 6B（ONNX，纯 CPU 分块推理）
-   - 倍数：4x（模型原生）/ 3x / 2x（由 4x 结果 Lanczos 下采样，细节优于直接插值）
+   - 模型：在「参数 → 模型」中选择；除 anime 6B 外，还可下载照片写实和细节增强模型
+   - 4x 模型：4x（原生）/ 3x / 2.5x / 2x / 1.5x / 1x
+   - 2x 模型：2x（原生）/ 1.5x / 1x；低于原生倍率的结果由模型输出 Lanczos 下采样
    - 输出命名：原文件名_AI超分Nx.png
    - 支持批量选择多张图片
+
+   可选模型可在工具目录运行 `python tools/fetch_models.py --only NomosWebPhoto`、
+   `--only Siax` 或 `--only UltraSharp` 下载；其中 UltraSharp 仅限非商业用途。
 
 2) 扩图
    - 按 LaMa 低分辨率填补 → 全分辨率放大 → 通道统计与逐行渐变对齐
@@ -43,7 +47,7 @@ python_path.txt 记录启动器要调用的 pythonw.exe 路径，属于本机配
   main.py          界面与任务调度
   core\sr.py       超分实现
   core\outpaint.py 扩图实现
-  models\          RealESRGAN_x4plus_anime_6B.onnx / lama-manga-dynamic.onnx
+  models\          超分模型与 lama-manga-dynamic.onnx；放入新的 ONNX 后重启即可选择
   python_path.txt  Python 解释器路径
   运行日志.txt     运行日志（首次运行后生成）
 

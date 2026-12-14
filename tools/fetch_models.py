@@ -34,6 +34,7 @@ MODEL_DIR = os.path.join(BASE, "models")
 MANIFEST = {
     "RealESRGAN_x4plus.onnx": {
         "desc": "Real-ESRGAN x4plus 通用版（照片向，皮肤/纹理保留比 anime 版好）",
+        "license": "BSD-3-Clause",
         "sha256": "249541812cd304f157c230e5019e2710c3ae91204e7f5bb292cd792b4a44cd0d",
         "urls": [
             "https://hf-mirror.com/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx",
@@ -42,6 +43,7 @@ MANIFEST = {
     },
     "realesr-general-x4v3.onnx": {
         "desc": "Real-ESRGAN general v3（2.4MB 轻量版，比 x4plus 快一个数量级）",
+        "license": "BSD-3-Clause",
         "sha256": "2320f29a244ab02758a81283d627d9d86f4f7621da18f3ff51f48ceff4856a8a",
         "urls": [
             "https://hf-mirror.com/julienkay/Real-ESRGAN-onnx/resolve/main/onnx/realesr-general-x4v3.onnx",
@@ -62,6 +64,33 @@ MANIFEST = {
         "urls": [
             "https://hf-mirror.com/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up4x-latest-denoise3x.onnx",
             "https://huggingface.co/Hoshino-Yumetsuki/Real-CUGAN-ONNX/resolve/main/weights_v3/up4x-latest-denoise3x.onnx",
+        ],
+    },
+    "4xNomosWebPhoto_RealPLKSR.onnx": {
+        "desc": "NomosWebPhoto RealPLKSR（写实照片/视频，细节自然）",
+        "license": "CC-BY-4.0（署名 Phhofm；ONNX 转换 kortique）",
+        "sha256": "71db0d4de2eddc33c6cfe7467e27a20292bfcf1fbfbc7184679e50564efaf5ee",
+        "urls": [
+            "https://hf-mirror.com/kortique/photoview-ai-models/resolve/main/permissive/4xNomosWebPhoto_RealPLKSR.onnx",
+            "https://huggingface.co/kortique/photoview-ai-models/resolve/main/permissive/4xNomosWebPhoto_RealPLKSR.onnx",
+        ],
+    },
+    "4x-NMKD-Siax_200k.onnx": {
+        "desc": "NMKD Siax（自然细节与轻度压缩修复）",
+        "license": "WTFPL",
+        "sha256": "7a046961396be2b1caed19cc988fb3fbcc79327d223a58d513f4c1bbd71bffa3",
+        "urls": [
+            "https://hf-mirror.com/kortique/photoview-ai-models/resolve/main/permissive/4x-NMKD-Siax_200k.onnx",
+            "https://huggingface.co/kortique/photoview-ai-models/resolve/main/permissive/4x-NMKD-Siax_200k.onnx",
+        ],
+    },
+    "4x-UltraSharp.onnx": {
+        "desc": "UltraSharp（高锐度细节；仅限非商业用途）",
+        "license": "CC-BY-NC-SA-4.0（署名、相同方式共享、禁止商业用途）",
+        "sha256": "35c64b20fa701d4cab1814c9d164529ffe82d012d9e5cf7006115fc96141d7a8",
+        "urls": [
+            "https://hf-mirror.com/kortique/photoview-ai-models/resolve/main/noncommercial/4x-UltraSharp.onnx",
+            "https://huggingface.co/kortique/photoview-ai-models/resolve/main/noncommercial/4x-UltraSharp.onnx",
         ],
     },
 }
@@ -181,6 +210,8 @@ def main():
                 print(f"    SHA-256: {expected_sha256}")
             elif meta["desc"] == "自定义":
                 print(f"    下载前请提供：--sha256 {name}=<64位SHA-256>")
+            if meta.get("license"):
+                print(f"    License: {meta['license']}")
         return 0
 
     ok, fail = 0, 0

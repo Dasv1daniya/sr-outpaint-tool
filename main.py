@@ -34,7 +34,7 @@ from tkinter import ttk, filedialog, messagebox, font as tkfont
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageTk
 
 from core import Cancelled
-from core.sr import SuperRes
+from core.sr import MAX_NATIVE_SCALE, SuperRes
 from core.outpaint import Outpainter
 
 MODEL_DIR = os.path.join(BASE, "models")
@@ -999,8 +999,18 @@ class App:
     def _preflight(self, files, kind):
         """Inspect image headers and ask before unusually large workloads."""
         risky = []
+        sr_estimate_note = ""
         if kind == "sr":
-            _, native = self._current_model()
+            model_path, native = self._current_model()
+            if os.path.basename(model_path) not in MODEL_HINTS:
+                # User-provided ONNX models are probed at run time. Estimate against
+                # the largest scale accepted by SuperRes so the preflight errs high.
+                native = MAX_NATIVE_SCALE
+                sr_estimate_note = (
+                    f"\n该超分模型没有内置倍率信息；峰值内存按 {MAX_NATIVE_SCALE}x 保守估算。"
+                )
+            else:
+                sr_estimate_note = "\n超分峰值内存按界面登记的模型倍率估算。"
             native = max(1, int(native))
             scale = max(1, int(self.scale))
 
@@ -1069,7 +1079,7 @@ class App:
         shown = risky[:8]
         message = (
             "这些图片可能占用较多内存，处理期间也可能变慢。\n"
-            "内存数值是估算值；任务会逐张处理。超分估算按界面标注的模型倍率计算，自定义模型可能不同。\n\n"
+            f"内存数值是估算值；任务会逐张处理。{sr_estimate_note}\n\n"
             + "\n".join(shown)
         )
         if len(risky) > len(shown):

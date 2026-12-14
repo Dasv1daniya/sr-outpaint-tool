@@ -13,6 +13,7 @@ from . import Cancelled
 TILE = 448
 PAD = 32
 DEFAULT_NATIVE = 4
+MAX_NATIVE_SCALE = 16
 
 
 class SuperRes:
@@ -60,7 +61,7 @@ class SuperRes:
             try:
                 out = self._run(np.zeros((1, 3, size, size), np.float32))
                 scale = int(round(out.shape[0] / float(size)))
-                if 1 <= scale <= 16:
+                if 1 <= scale <= MAX_NATIVE_SCALE:
                     return scale
             except Exception:
                 continue

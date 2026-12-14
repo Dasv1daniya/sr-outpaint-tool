@@ -32,10 +32,18 @@ except Exception:
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, font as tkfont
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageTk
+try:
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+except ImportError:
+    DND_FILES = None
+    TkinterDnD = None
 
 from core import Cancelled
 from core.sr import MAX_NATIVE_SCALE, SuperRes
 from core.outpaint import Outpainter
+from tools.fetch_models import (
+    DownloadCancelled, MANIFEST, download_model, human, sha256_file,
+)
 
 MODEL_DIR = os.path.join(BASE, "models")
 MODEL_LAMA = os.path.join(MODEL_DIR, "lama-manga-dynamic.onnx")
@@ -102,9 +110,13 @@ def list_sr_models():
 
 
 def scale_options(native):
-    """Native output plus common Lanczos downsampling ratios."""
+    """Native output, cascade multipliers, and common downsampling ratios."""
     opts = [(f"{native:g}x（原生）", native)]
-    for s in (4, 3, 2.5, 2, 1.5, 1):
+    if native > 1:
+        for s in (4, 8, 16):
+            if native < s:
+                opts.append((f"{s}x（级联推理）", s))
+    for s in (8, 4, 3, 2.5, 2, 1.5, 1):
         if s < native:
             opts.append((f"{s:g}x（{native:g}x 下采样）", s))
     return opts
@@ -127,19 +139,19 @@ IMAGE_TYPES = [("图片文件", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff"),
 FONT_FAMILY = "Microsoft YaHei UI"
 FONT_LOG = "Consolas"
 
-INK = "#2A3650"          # 主文字
-INK_SOFT = "#6C7C99"     # 次要文字
-INK_ACCENT = "#2F6BD8"   # 强调（蓝）
-INK_PINK = "#B3577F"     # 强调（粉）
-LINE = "#DCE7F6"         # 描边
+INK = "#24324A"          # 主文字
+INK_SOFT = "#65758F"     # 次要文字
+INK_ACCENT = "#3269C8"   # 强调（蓝）
+INK_PINK = "#397E86"     # 次强调（青）
+LINE = "#D8E3F1"         # 描边
 CARD = "#FFFFFF"         # 卡片底色
 MARGIN = 18              # 卡片与窗口边缘的渐变留白
 RADIUS = 22              # 卡片圆角
 HEADER_H = 88            # 顶部渐变头高度
 
-GRAD_BACKDROP = ("#BEDCFF", "#E5D8FF", "#FFC6DE")   # 背景：浅蓝 → 淡紫 → 粉
-GRAD_ACTION = ("#79B6FB", "#F7A6C7")                # 主按钮：蓝 → 粉
-GRAD_BAR = ("#9BC8FA", "#F6B4CF")                   # 进度条：蓝 → 粉
+GRAD_BACKDROP = ("#CBE1FB", "#E5EBF8", "#D5ECE8")   # 背景：雾蓝 → 淡青
+GRAD_ACTION = ("#4D82DB", "#57B9B0")                # 主按钮：蓝 → 青
+GRAD_BAR = ("#7CA9E8", "#73C8B7")                   # 进度条：蓝 → 青
 
 try:
     RESAMPLE = Image.Resampling.LANCZOS
@@ -486,6 +498,10 @@ class FileList(ttk.Frame):
         self.lb.configure(yscrollcommand=sb.set)
         self.lb.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
+        if DND_FILES:
+            self.drop_target_register(DND_FILES)
+            self.lb.drop_target_register(DND_FILES)
+            self.lb.dnd_bind("<<Drop>>", self._on_drop)
 
         btns = ttk.Frame(self, style="Card.TFrame")
         btns.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -495,16 +511,24 @@ class FileList(ttk.Frame):
                    takefocus=0).pack(side="left", padx=6)
         ttk.Button(btns, text="清空", command=self.clear,
                    takefocus=0).pack(side="left")
-        self._count = tk.StringVar(value="PNG / JPG / WebP")
+        empty_count = "拖入图片，或点击添加" if DND_FILES else "PNG / JPG / WebP"
+        self._count = tk.StringVar(value=empty_count)
         ttk.Label(btns, textvariable=self._count, style="Soft.TLabel").pack(
             side="left", padx=10
         )
 
         # 空列表时的占位提示
-        self.hint = tk.Label(
-            self, text="还没有图片\n点「＋ 添加图片」选择文件", justify="center",
-            bg="#FBFDFF", fg="#AEBBD0", font=(FONT_FAMILY, 10),
+        empty_hint = (
+            "将图片拖到这里\n或点击「＋ 添加」选择文件"
+            if DND_FILES else "还没有图片\n点击「＋ 添加」选择文件"
         )
+        self.hint = tk.Label(
+            self, text=empty_hint, justify="center",
+            bg="#FBFDFF", fg="#91A2BB", font=(FONT_FAMILY, 10),
+        )
+        if DND_FILES:
+            self.hint.drop_target_register(DND_FILES)
+            self.hint.dnd_bind("<<Drop>>", self._on_drop)
         self._sync()
         self.bind("<Configure>", lambda e: self._sync())
         self.after(150, self._sync)
@@ -514,7 +538,8 @@ class FileList(ttk.Frame):
 
     def _sync(self):
         n = len(self.paths)
-        self._count.set(f"已选 {n} 张" if n else "PNG / JPG / WebP")
+        empty_count = "拖入图片，或点击添加" if DND_FILES else "PNG / JPG / WebP"
+        self._count.set(f"已选 {n} 张" if n else empty_count)
         try:
             if n:
                 self.hint.place_forget()
@@ -525,9 +550,21 @@ class FileList(ttk.Frame):
 
     def add(self):
         files = filedialog.askopenfilenames(title="选择图片", filetypes=IMAGE_TYPES)
+        self._add_paths(files)
+
+    def _on_drop(self, event):
+        try:
+            paths = self.tk.splitlist(event.data)
+        except tk.TclError:
+            paths = [event.data]
+        self._add_paths(paths)
+
+    def _add_paths(self, files):
+        allowed = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
         for f in files:
             f = os.path.abspath(f)
-            if f not in self.paths:
+            if (os.path.isfile(f) and os.path.splitext(f)[1].lower() in allowed
+                    and f not in self.paths):
                 self.paths.append(f)
                 self.lb.insert(tk.END, os.path.basename(f))
         self._sync()
@@ -547,6 +584,191 @@ class FileList(ttk.Frame):
         return list(self.paths)
 
 
+class ModelLibrary:
+    """Small model catalog with verified downloads and cancellable progress."""
+    OPTIONAL_MODELS = (
+        "4xNomosWebPhoto_RealPLKSR.onnx",
+        "4x-NMKD-Siax_200k.onnx",
+        "4x-UltraSharp.onnx",
+    )
+
+    def __init__(self, app):
+        self.app = app
+        self.root = app.root
+        self.window = tk.Toplevel(self.root)
+        self.window.title("超分模型库")
+        self.window.transient(self.root)
+        self.window.configure(bg=CARD)
+        self.window.geometry("760x520")
+        self.window.minsize(680, 460)
+        self.window.protocol("WM_DELETE_WINDOW", self.close)
+
+        self.events = queue.Queue()
+        self.current_name = None
+        self.cancel_event = None
+        self.closing = False
+        self.rows = {}
+
+        shell = ttk.Frame(self.window, style="Card.TFrame", padding=18)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(shell, text="可选超分模型", font=(FONT_FAMILY, 15, "bold"),
+                  foreground=INK_ACCENT).pack(anchor="w")
+        ttk.Label(
+            shell,
+            text="选择风格后点击下载。文件会先写入临时文件，SHA-256 校验通过后才加入模型列表。",
+            style="Soft.TLabel", wraplength=700, justify="left",
+        ).pack(anchor="w", pady=(4, 12))
+
+        cards = ttk.Frame(shell, style="Card.TFrame")
+        cards.pack(fill="both", expand=True)
+        for name in self.OPTIONAL_MODELS:
+            meta = MANIFEST[name]
+            card = ttk.LabelFrame(cards, text=f" {name.removesuffix('.onnx')} ",
+                                  style="Card.TLabelframe", padding=(12, 8, 12, 9))
+            card.pack(fill="x", pady=(0, 8))
+            card.columnconfigure(0, weight=1)
+            ttk.Label(card, text=meta["desc"], wraplength=510, justify="left").grid(
+                row=0, column=0, sticky="w")
+            ttk.Label(card, text=f"许可：{meta.get('license', '请查看模型来源')}",
+                      style="Soft.TLabel", wraplength=510, justify="left").grid(
+                row=1, column=0, sticky="w", pady=(3, 6))
+            bar = ttk.Progressbar(card, mode="determinate", maximum=100, length=320)
+            bar.grid(row=2, column=0, sticky="ew", padx=(0, 12))
+            info = ttk.Label(card, text="检查本地文件…", style="Soft.TLabel", width=22)
+            info.grid(row=2, column=1, sticky="e", padx=(0, 8))
+            button = ttk.Button(card, text="下载模型", command=lambda n=name: self.start(n))
+            button.grid(row=0, column=1, rowspan=2, sticky="e", padx=(12, 0))
+            cancel = ttk.Button(card, text="取消", style="Ghost.TButton",
+                                command=self.cancel, state="disabled")
+            cancel.grid(row=2, column=2, sticky="e")
+            self.rows[name] = (bar, info, button, cancel)
+
+        foot = ttk.Frame(shell, style="Card.TFrame")
+        foot.pack(fill="x", pady=(4, 0))
+        ttk.Label(foot, text="UltraSharp 使用 CC BY-NC-SA 4.0，仅限非商业用途。",
+                  style="Soft.TLabel", wraplength=500).pack(side="left")
+        ttk.Button(foot, text="关闭", style="Ghost.TButton", command=self.close).pack(
+            side="right")
+        self.window.after(100, self._poll)
+        self._scan_existing()
+
+    def _scan_existing(self):
+        for name, (bar, info, button, cancel) in self.rows.items():
+            path = os.path.join(MODEL_DIR, name)
+            expected = MANIFEST[name]["sha256"]
+            if os.path.isfile(path):
+                actual = sha256_file(path)
+                if actual == expected:
+                    size = os.path.getsize(path)
+                    bar.configure(value=100)
+                    info.configure(text=f"已下载 · {human(size)}")
+                    button.configure(text="已安装", state="disabled")
+                else:
+                    info.configure(text="文件校验失败，可重新下载")
+                    button.configure(text="重新下载", state="normal")
+            else:
+                info.configure(text="尚未下载")
+
+    def start(self, name):
+        if self.current_name:
+            return
+        self.current_name = name
+        self.cancel_event = threading.Event()
+        bar, info, button, cancel = self.rows[name]
+        bar.configure(value=0, mode="determinate")
+        info.configure(text="正在连接模型源…")
+        button.configure(state="disabled")
+        cancel.configure(state="normal")
+        for other, (_, _, other_button, _) in self.rows.items():
+            if other != name:
+                other_button.configure(state="disabled")
+
+        def worker():
+            try:
+                path, size = download_model(
+                    name,
+                    progress=lambda got, total: self.events.put(
+                        ("progress", name, got, total)
+                    ),
+                    should_stop=self.cancel_event.is_set,
+                )
+                self.events.put(("done", name, path, size, None))
+            except DownloadCancelled as exc:
+                self.events.put(("done", name, None, 0, str(exc)))
+            except Exception as exc:
+                self.events.put(("done", name, None, 0,
+                                 f"{type(exc).__name__}: {exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def cancel(self):
+        if self.cancel_event and self.current_name:
+            self.cancel_event.set()
+            _, info, _, cancel = self.rows[self.current_name]
+            info.configure(text="正在取消并清理临时文件…")
+            cancel.configure(state="disabled")
+
+    def _poll(self):
+        try:
+            while True:
+                event = self.events.get_nowait()
+                kind, name, *payload = event
+                bar, info, button, cancel = self.rows[name]
+                if kind == "progress":
+                    got, total = payload
+                    if total:
+                        bar.configure(mode="determinate", value=got * 100 / total)
+                        info.configure(text=f"{got / total * 100:.0f}% · {human(got)} / {human(total)}")
+                    else:
+                        bar.configure(mode="indeterminate")
+                        if not getattr(bar, "_running_indeterminate", False):
+                            bar.start(12)
+                            bar._running_indeterminate = True
+                        info.configure(text=f"已下载 {human(got)}")
+                else:
+                    path, size, error = payload
+                    if bar.cget("mode") == "indeterminate":
+                        bar.stop()
+                        bar.configure(mode="determinate")
+                        bar._running_indeterminate = False
+                    self.current_name = None
+                    self.cancel_event = None
+                    cancel.configure(state="disabled")
+                    for other, (_, _, other_button, _) in self.rows.items():
+                        if other != name and not other_button.cget("text") == "已安装":
+                            other_button.configure(state="normal")
+                    if error:
+                        info.configure(text="已取消" if "取消" in error else "下载失败")
+                        button.configure(state="normal")
+                        if "取消" not in error:
+                            messagebox.showerror("模型下载失败", error, parent=self.window)
+                    else:
+                        bar.configure(value=100)
+                        info.configure(text=f"下载并校验完成 · {human(size)}")
+                        button.configure(text="已安装", state="disabled")
+                        self.app.q.put(("model_refresh", path))
+                    if self.closing:
+                        self._destroy()
+                        return
+        except queue.Empty:
+            pass
+        self.window.after(100, self._poll)
+
+    def close(self):
+        if self.current_name:
+            self.closing = True
+            self.cancel()
+            return
+        self._destroy()
+
+    def _destroy(self):
+        try:
+            self.window.destroy()
+        except tk.TclError:
+            pass
+        self.app.model_library = None
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -560,6 +782,7 @@ class App:
         self.q = queue.Queue()
         self.stop_event = threading.Event()
         self.busy = False
+        self.model_library = None
 
         self._init_style()
 
@@ -798,12 +1021,12 @@ class App:
         self.models = list_sr_models()
         self.model_var = tk.StringVar(value=self.models[0][0])
         ttk.Label(right, text="模型").grid(row=0, column=0, sticky="w", pady=(2, 4))
-        cb_model = ttk.Combobox(
+        self.model_cb = ttk.Combobox(
             right, textvariable=self.model_var, values=[m[0] for m in self.models],
-            state="readonly", width=17,
+            state="readonly", width=18,
         )
-        cb_model.grid(row=0, column=1, sticky="e", pady=(2, 4))
-        cb_model.bind("<<ComboboxSelected>>", lambda e: self._refresh_scales())
+        self.model_cb.grid(row=0, column=1, sticky="e", pady=(2, 4))
+        self.model_cb.bind("<<ComboboxSelected>>", lambda e: self._refresh_scales())
 
         ttk.Label(right, text="放大倍数").grid(row=1, column=0, sticky="w", pady=(2, 4))
         self.scale_opts = []
@@ -813,11 +1036,15 @@ class App:
         )
         self.scale_cb.grid(row=1, column=1, sticky="e", pady=(2, 4))
 
+        ttk.Button(
+            right, text="下载模型", command=self._open_model_library,
+        ).grid(row=0, column=2, sticky="e", padx=(8, 0), pady=(2, 4))
+
         ttk.Label(
             right,
-            text="倍率默认按模型原生输出；更小的倍率由原生结果 Lanczos 下采样。",
+            text="高于原生倍率会级联推理；低于原生倍率会下采样。",
             style="Soft.TLabel", wraplength=300, justify="left",
-        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=(0, 8))
         self.sr_start, self.sr_stop = self._action_row(
             right, 3, "开始超分", lambda: self._start("sr")
         )
@@ -920,6 +1147,12 @@ class App:
         if d:
             self.out_dir.set(d)
 
+    def _open_model_library(self):
+        if self.model_library and self.model_library.window.winfo_exists():
+            self.model_library.window.lift()
+            return
+        self.model_library = ModelLibrary(self)
+
     def _append_log(self, msg):
         self.log.configure(state="normal")
         self.log.insert(tk.END, msg + "\n")
@@ -946,6 +1179,8 @@ class App:
                     self.root.update_idletasks()
                 elif kind == "done":
                     self._finish(payload)
+                elif kind == "model_refresh":
+                    self._refresh_models(payload)
         except queue.Empty:
             pass
         self.root.after(80, self._poll)
@@ -995,6 +1230,17 @@ class App:
         if self.scale_var.get() not in labels:
             self.scale_var.set(labels[0])
 
+    def _refresh_models(self, preferred_path=None):
+        old_label = self.model_var.get()
+        old_path = preferred_path or self._current_model()[1]
+        self.models = list_sr_models()
+        self.model_cb.configure(values=[model[0] for model in self.models])
+        selected = next((model for model in self.models if model[1] == old_path), None)
+        if selected is None:
+            selected = next((model for model in self.models if model[0] == old_label), self.models[0])
+        self.model_var.set(selected[0])
+        self._refresh_scales()
+
     @staticmethod
     def _format_bytes(size):
         if size >= 1024 ** 3:
@@ -1035,10 +1281,18 @@ class App:
             if kind == "sr":
                 output_width = int(round(width * scale))
                 output_height = int(round(height * scale))
-                # The model's native-size result exists before any downsampling.
+                # Estimate the peak pass, including a prior full-resolution
+                # intermediate and the final resize buffer where applicable.
+                model_factor = float(native)
+                passes = 1
+                while model_factor + 1e-6 < scale:
+                    model_factor *= native
+                    passes += 1
+                previous_factor = model_factor / native if passes > 1 else 1.0
                 work_per_input_pixel = (
-                    15 + 3 * native * native
-                    + (3 * scale * scale if scale != native else 0)
+                    15 * previous_factor * previous_factor
+                    + 3 * model_factor * model_factor
+                    + (3 * scale * scale if abs(scale - model_factor) > 1e-6 else 0)
                 )
                 estimated_memory = input_pixels * work_per_input_pixel + 64 * 1024 ** 2
             else:
@@ -1235,7 +1489,7 @@ class App:
 
 
 def main():
-    root = tk.Tk()
+    root = TkinterDnD.Tk() if TkinterDnD else tk.Tk()
     App(root)
     if os.environ.get("TX_SELFTEST"):
         hold = int(float(os.environ.get("TX_HOLD", "1.2")) * 1000)

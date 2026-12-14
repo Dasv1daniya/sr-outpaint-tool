@@ -92,7 +92,10 @@ site-packages/
 运行日志.txt
 # 本机 Python 解释器路径（每台机器不同，不入库；模板见 python_path.txt.example）
 python_path.txt
-# 模型文件由 Git LFS 管理（见 .gitattributes）
+# 内置模型由 Git LFS 管理；这三个可选模型只保存在本机 models/ 目录
+models/4xNomosWebPhoto_RealPLKSR.onnx
+models/4x-NMKD-Siax_200k.onnx
+models/4x-UltraSharp.onnx
 
 # 本地签名脚本与证书（个人机器专用，不入库）
 _tools/

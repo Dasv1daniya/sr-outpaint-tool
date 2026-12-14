@@ -1,0 +1,4 @@
+numpy
+onnxruntime
+Pillow
+tkinterdnd2>=0.7.0,<0.8

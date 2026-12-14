@@ -40,7 +40,7 @@ python tools/fetch_models.py --only UltraSharp
 
 实测参考（480×320 输入、20 线程 CPU、4 倍输出）：`realesr-general-x4v3` 1.7 s / `Real-CUGAN 4x` 2.4 s / `anime 6B` 7.2 s / `RealESRGAN_x4plus` 23.6 s。
 
-可选模型默认不随仓库打包；分别运行 `--only NomosWebPhoto`、`--only Siax` 或 `--only UltraSharp` 下载，校验通过后重启工具即可选择。国内网络可用 `https://hf-mirror.com` 镜像（脚本里已经优先使用）。
+可选模型默认不随仓库打包。在工具“超分”页点击“下载模型”即可查看说明、进度和许可；下载完成并通过 SHA-256 校验后会自动出现在模型下拉框中。也可分别运行 `--only NomosWebPhoto`、`--only Siax` 或 `--only UltraSharp` 下载。国内网络可用 `https://hf-mirror.com` 镜像（脚本里已经优先使用）。
 
 许可与来源：NomosWebPhoto RealPLKSR 由 Phhofm 发布、kortique 转为 ONNX，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)；NMKD Siax 原模型由 Nmkd 发布，使用 [WTFPL](http://www.wtfpl.net/)；UltraSharp 由 Kim2091 发布，使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅限非商业使用，署名并以相同方式共享衍生作品。模型文件从 [kortique/photoview-ai-models](https://huggingface.co/kortique/photoview-ai-models) 下载。
 
@@ -69,4 +69,4 @@ torch.onnx.export(
 
 ## 输出倍率
 
-倍率下拉里低于原生倍率的输出都由模型原生结果 **Lanczos 下采样**得到，不是模型原生输出。例如 4x 模型可输出 4x、3x、2.5x、2x、1.5x 或 1x；2x 模型可输出 2x、1.5x 或 1x。想要真正原生的 2x，就选择 2x ONNX 模型。
+倍率低于模型原生倍率时，由原生结果 **Lanczos 下采样**得到；高于原生倍率时会重复运行模型做级联放大。处理前的尺寸预检会估算输出像素和内存。例如 4x 模型可选择 4x 原生、8x 或 16x 级联，以及更低的下采样倍率。

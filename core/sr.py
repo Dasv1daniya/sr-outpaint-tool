@@ -10,6 +10,11 @@ import onnxruntime as ort
 
 from . import Cancelled
 
+try:
+    LANCZOS = Image.Resampling.LANCZOS
+except AttributeError:  # Pillow < 9.1
+    LANCZOS = Image.LANCZOS
+
 TILE = 448
 PAD = 32
 DEFAULT_NATIVE = 4
@@ -85,9 +90,7 @@ class SuperRes:
         s = PAD * n
         return y[s:s + h, s:s + w]
 
-    def run(self, img, scale=4, progress=None, should_stop=None):
-        progress = progress or (lambda p, m: None)
-        img = img.convert("RGB")
+    def _run_native(self, img, progress, should_stop):
         arr = np.asarray(img, dtype=np.float32) / 255.0
         H, W, _ = arr.shape
         n = self.native
@@ -107,9 +110,50 @@ class SuperRes:
                 )
                 i += 1
                 progress(i / total, f"超分推理 {i}/{total} 块")
-        res = Image.fromarray(out, "RGB")
-        if scale != n:
-            tw = int(round(W * scale))
-            th = int(round(H * scale))
-            res = res.resize((tw, th), Image.LANCZOS)
-        return res
+        return Image.fromarray(out, "RGB")
+
+    def run(self, img, scale=4, progress=None, should_stop=None):
+        """Run one or more model passes, then resize to the requested multiplier."""
+        progress = progress or (lambda p, m: None)
+        should_stop = should_stop or (lambda: False)
+        img = img.convert("RGB")
+        scale = float(scale)
+        if scale <= 0:
+            raise ValueError("超分倍率必须大于 0")
+        if scale > self.native and self.native <= 1:
+            raise ValueError("当前模型原生倍率不高于 1x，无法级联放大")
+
+        # Cascade for outputs above the model's native scale. If the last pass
+        # would overshoot (for example 4x -> 8x), resize its input to the exact
+        # pre-pass dimensions so the model produces the requested size directly.
+        passes = 1
+        model_scale = float(self.native)
+        while model_scale + 1e-6 < scale:
+            passes += 1
+            model_scale *= self.native
+
+        result = img
+        for pass_index in range(passes):
+            if should_stop():
+                raise Cancelled()
+            if pass_index == passes - 1 and passes > 1:
+                desired_input = (
+                    max(1, int(round(img.width * scale / self.native))),
+                    max(1, int(round(img.height * scale / self.native))),
+                )
+                if result.size != desired_input:
+                    result = result.resize(desired_input, LANCZOS)
+
+            def stage_progress(frac, message):
+                progress(
+                    (pass_index + frac) / passes,
+                    f"级联 {pass_index + 1}/{passes} · {message}",
+                )
+
+            result = self._run_native(result, stage_progress, should_stop)
+
+        target = (max(1, int(round(img.width * scale))),
+                  max(1, int(round(img.height * scale))))
+        if result.size != target:
+            result = result.resize(target, LANCZOS)
+        return result

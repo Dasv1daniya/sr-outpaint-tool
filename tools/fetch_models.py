@@ -9,7 +9,7 @@
 说明：
 - 每个模型给了多个候选地址，脚本会逐个尝试，第一个成功的就落盘。
 - 内置模型会校验 SHA-256；自定义 URL 必须同时提供预期 SHA-256。
-- 下载完直接重启工具即可在下拉框里看到（文件名决定显示名，见 main.py 的 MODEL_HINTS）。
+- 在界面下载时完成后会自动刷新模型下拉框；命令行下载则重启工具后可见。
 - 只要 ONNX 满足 1x3xHxW -> 1x3xNHxNW、RGB、0~1 归一化就能用；原生倍率由程序自动探测。
 """
 import argparse
@@ -108,7 +108,11 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-def download(url, dst, expected_sha256, timeout=30):
+class DownloadCancelled(Exception):
+    """Raised when a caller asks an in-progress model download to stop."""
+
+
+def download(url, dst, expected_sha256, timeout=30, progress=None, should_stop=None):
     if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_sha256 or ""):
         raise ValueError("缺少有效的 64 位 SHA-256")
 
@@ -120,17 +124,24 @@ def download(url, dst, expected_sha256, timeout=30):
             total = int(r.headers.get("Content-Length") or 0)
             got = 0
             while True:
-                chunk = r.read(1 << 20)
+                if should_stop and should_stop():
+                    raise DownloadCancelled("用户取消了下载")
+                chunk = r.read(1 << 18)
                 if not chunk:
                     break
                 f.write(chunk)
                 digest.update(chunk)
                 got += len(chunk)
-                if total:
+                if progress:
+                    progress(got, total)
+                elif total:
                     sys.stdout.write(f"\r    下载中 {got / total * 100:5.1f}%  {human(got)}/{human(total)}")
                     sys.stdout.flush()
-        if total:
+        if total and not progress:
             sys.stdout.write("\n")
+
+        if should_stop and should_stop():
+            raise DownloadCancelled("用户取消了下载")
 
         if got < 1 << 20:
             raise ValueError(f"文件太小（{got} 字节），可能下载到的是网页")
@@ -149,6 +160,39 @@ def download(url, dst, expected_sha256, timeout=30):
                 os.remove(part)
             except OSError:
                 pass
+
+
+def download_model(name, model_dir=MODEL_DIR, progress=None, should_stop=None):
+    """Download and verify one built-in model; return its path and byte size."""
+    meta = MANIFEST.get(name)
+    if meta is None:
+        raise ValueError(f"模型不在内置清单中：{name}")
+    expected = meta.get("sha256")
+    if not expected:
+        raise ValueError(f"模型缺少 SHA-256：{name}")
+
+    os.makedirs(model_dir, exist_ok=True)
+    dst = os.path.join(model_dir, name)
+    if os.path.isfile(dst) and sha256_file(dst) == expected:
+        if progress:
+            size = os.path.getsize(dst)
+            progress(size, size)
+        return dst, os.path.getsize(dst)
+
+    errors = []
+    for url in meta["urls"]:
+        if should_stop and should_stop():
+            raise DownloadCancelled("用户取消了下载")
+        try:
+            size = download(
+                url, dst, expected, progress=progress, should_stop=should_stop
+            )
+            return dst, size
+        except DownloadCancelled:
+            raise
+        except Exception as exc:
+            errors.append(f"{url}: {type(exc).__name__}: {exc}")
+    raise RuntimeError("所有模型下载地址均失败：\n" + "\n".join(errors))
 
 
 def main():
@@ -243,11 +287,6 @@ def main():
                 break
             except Exception as e:
                 print(f"    失败：{type(e).__name__}: {e}")
-                if os.path.exists(dst):
-                    try:
-                        os.remove(dst)
-                    except OSError:
-                        pass
         if not done:
             fail += 1
             print("    所有候选地址都失败，可以手动去上面的链接下载，放进 models/ 即可。")

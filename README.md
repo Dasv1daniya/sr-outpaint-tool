@@ -1,13 +1,13 @@
 # 超分扩图工具
 
-壁纸超分与扩图的小工具：用 Real-ESRGAN（anime 6B）把壁纸放大 4x/3x/2x，用 LaMa 给画面补边/扩图，全部在本地 CPU 上跑，不联网、不上传。
+壁纸超分与扩图的小工具：用多个 ONNX 模型在本地增强图片，用 LaMa 给画面补边/扩图，全部在本地 CPU 上跑，不上传图片。
 
 ## 功能
 
-- **超分**：内置 Real-ESRGAN x4plus anime 6B，界面里可**切换多个 ONNX 模型**（丢进 `models/` 即出现），倍率按模型原生倍率自动适配，也支持 1x / 1.5x / 2x / 2.5x / 3x 输出
+- **超分**：内置多种 ONNX 模型；模型库可一键下载写实、自然纹理和锐化模型；支持模型原生倍率、1x / 1.5x / 2x / 2.5x / 3x，以及级联 4x / 8x / 16x 输出
 - **扩图**：LaMa 图像修复模型，按比例向四周扩展画布并补全内容
-- **纯 CPU**：基于 onnxruntime，无需显卡
-- **图形界面**：tkinter 单窗口，选图 → 设置参数 → 一键处理；浅蓝到粉的渐变主题，窗口按内容与屏幕自动定尺寸
+- **纯 CPU**：基于 onnxruntime，无需显卡；图片推理留在本机，只有点击下载模型时才访问模型源
+- **图形界面**：可点选或直接把图片拖入待处理框；模型库提供下载进度、取消和 SHA-256 校验，窗口按内容与屏幕自动定尺寸
 - **大图预检**：处理前估算输入、输出尺寸和内存占用；输入超过 50 MP、输出超过 40 MP 或预计工作内存超过 1.5 GiB 时，可确认继续或取消。未登记的超分模型按最高支持倍率 16x 保守估算内存
 
 ![超分页](docs/ui-sr.png)
@@ -16,16 +16,16 @@
 ## 运行环境
 
 - Python 3.10+，需带 tkinter
-- Python 依赖：`numpy`、`onnxruntime`、`Pillow`
-- 模型文件（见下）随仓库通过 Git LFS 托管
+- Python 依赖：见 `requirements.txt`（包括拖放支持）
+- 内置模型通过 Git LFS 托管；可选模型按需下载到本机，不随仓库打包
 
 ## 快速开始
 
 ```bash
 # 1. 安装依赖
-pip install numpy onnxruntime pillow
+pip install -r requirements.txt
 
-# 2. 拉取模型（首次克隆需安装 Git LFS）
+# 2. 拉取内置模型（首次克隆需安装 Git LFS）；其他模型可在界面点“下载模型”
 git lfs install
 git lfs pull
 
@@ -132,7 +132,7 @@ python tools/fetch_models.py --only UltraSharp
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 
-可选模型不会随仓库打包；下载前请查看各自许可。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
+可选模型不会随仓库打包。打开“超分”页的参数卡，点击“下载模型”，即可查看许可、进度并下载；SHA-256 校验通过后会自动出现在模型下拉框中。也可用命令行下载。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
 
 ## 许可
 

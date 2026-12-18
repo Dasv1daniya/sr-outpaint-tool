@@ -12,6 +12,7 @@
 
 ![超分页](docs/ui-sr.png)
 ![扩图页](docs/ui-outpaint.png)
+![模型库](docs/ui-models.png)
 
 ## 运行环境
 
@@ -25,7 +26,7 @@
 # 1. 安装依赖
 pip install -r requirements.txt
 
-# 2. 拉取内置模型（首次克隆需安装 Git LFS）；其他模型可在界面点“下载模型”
+# 2. 拉取内置模型（首次克隆需安装 Git LFS）；其他模型可在界面点“模型库”
 git lfs install
 git lfs pull
 
@@ -132,7 +133,7 @@ python tools/fetch_models.py --only UltraSharp
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 
-可选模型不会随仓库打包。打开“超分”页的参数卡，点击“下载模型”，即可查看许可、进度并下载；SHA-256 校验通过后会自动出现在模型下拉框中。也可用命令行下载。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
+可选模型不会随仓库打包。打开“超分”页的参数卡，点击“模型库”，即可查看许可、进度并下载；SHA-256 校验通过后会自动出现在模型下拉框中。也可用命令行下载。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
 
 ## 许可
 

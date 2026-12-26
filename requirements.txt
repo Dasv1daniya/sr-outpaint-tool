@@ -1,4 +1,4 @@
 numpy
 onnxruntime
-Pillow
+Pillow>=9.1
 tkinterdnd2>=0.7.0,<0.8

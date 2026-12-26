@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """壁纸超分 / 扩图工具  桌面界面（tkinter）
 
-超分：Real-ESRGAN anime 6B 4x 分块推理，2x/3x 由 4x 下采样。
+超分：ONNX 模型分块推理，按目标倍率级联放大或下采样。
 扩图：LaMa 低分辨率补齐 + 颜色统计对齐 + 景深过渡 + 颗粒匹配。
 """
 import os
@@ -31,7 +31,13 @@ except Exception:
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, font as tkfont
-from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageTk
+from PIL import Image
+
+from ui_theme import (
+    FONT, PAPER, INK, MUTED, LINE, WELL, SEA, MINT, FOCUS,
+    configure_theme, landscape, px,
+)
+
 try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
 except ImportError:
@@ -135,403 +141,87 @@ QUALITY = [("低（快）", 1100), ("标准", 1700), ("高（慢）", 2200)]
 
 IMAGE_TYPES = [("图片文件", "*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff"), ("所有文件", "*.*")]
 
-# ---------------- 视觉常量 ----------------
-FONT_FAMILY = "Microsoft YaHei UI"
-FONT_LOG = "Consolas"
-
-INK = "#142F42"          # 主文字
-INK_SOFT = "#516A7A"     # 次要文字
-INK_ACCENT = "#006F68"   # 强调（蓝）
-DANGER = "#AC3F48"     # 停止操作
-LINE = "#D8E3F1"         # 描边
-CARD = "#FFFFFF"         # 卡片底色
-MARGIN = 12              # 卡片与窗口边缘的渐变留白
-RADIUS = 16              # 卡片圆角
-HEADER_H = 88            # 顶部渐变头高度
-
-GRAD_BACKDROP = ("#D6E5EC", "#E8F1F4", "#D2EAE4")   # 背景：雾蓝 → 淡青
-GRAD_ACTION = ("#006D70", "#087958")                # 主按钮：蓝 → 青
-GRAD_BAR = ("#087978", "#27AF91")                   # 进度条：蓝 → 青
-
-try:
-    RESAMPLE = Image.Resampling.LANCZOS
-except AttributeError:  # 老版本 Pillow
-    RESAMPLE = Image.LANCZOS
-
-
-# ---------------- 渐变绘制 ----------------
-def gradient_image(size, stops, horizontal=False):
-    """低分辨率算对角渐变再放大，兼顾速度与平滑。"""
-    w, h = max(int(size[0]), 1), max(int(size[1]), 1)
-    cols = [ImageColor.getrgb(c) for c in stops]
-    n = len(cols) - 1
-    gw = gh = 80
-    img = Image.new("RGB", (gw, gh))
-    px = img.load()
-    for y in range(gh):
-        ty = y / (gh - 1)
-        for x in range(gw):
-            tx = x / (gw - 1)
-            t = tx if horizontal else (tx * 0.55 + ty * 0.45)
-            t = min(max(t, 0.0), 1.0) * n
-            i = min(int(t), n - 1)
-            f = t - i
-            a, b = cols[i], cols[i + 1]
-            px[x, y] = (
-                int(a[0] + (b[0] - a[0]) * f),
-                int(a[1] + (b[1] - a[1]) * f),
-                int(a[2] + (b[2] - a[2]) * f),
-            )
-    return img.resize((w, h), RESAMPLE)
-
-
-def rounded_gradient(size, radius, c1, c2, horizontal=True, ss=3):
-    """带圆角 + 抗锯齿的渐变块（RGBA）。"""
-    w, h = max(int(size[0]), 1), max(int(size[1]), 1)
-    W, H = w * ss, h * ss
-    img = gradient_image((W, H), (c1, c2), horizontal=horizontal)
-    mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [0, 0, W - 1, H - 1], radius=max(int(radius * ss), 1), fill=255
-    )
-    img = img.convert("RGBA")
-    img.putalpha(mask)
-    return img.resize((w, h), RESAMPLE)
-
-
-def top_rounded_gradient(size, radius, stops):
-    """只有上方两角是圆角的渐变带（用于窗口顶部）。"""
-    w, h = max(int(size[0]), 1), max(int(size[1]), 1)
-    img = gradient_image((w, h), stops, horizontal=True).convert("RGBA")
-    mask = Image.new("L", (w, h), 0)
-    d = ImageDraw.Draw(mask)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=radius, fill=255)
-    d.rectangle([0, radius, w - 1, h - 1], fill=255)
-    img.putalpha(mask)
-    return img
-
-
-def lighten(color, amount=0.16):
-    r, g, b = ImageColor.getrgb(color)
-    return "#%02x%02x%02x" % (
-        min(255, int(r + (255 - r) * amount)),
-        min(255, int(g + (255 - g) * amount)),
-        min(255, int(b + (255 - b) * amount)),
-    )
-
-
-class GradientButton(tk.Canvas):
-    """真正的渐变主按钮（tk 原生按钮做不出渐变）。"""
-
-    def __init__(self, master, text, command=None, colors=GRAD_ACTION,
-                 height=40, radius=12, font=None, bg=CARD):
-        super().__init__(master, width=150, height=height, highlightthickness=0,
-                         bd=0, bg=bg)
-        self._text = text
-        self._cmd = command
-        self._colors = colors
-        self._radius = radius
-        self._font = font or (FONT_FAMILY, 11, "bold")
-        self._state = "normal"
-        self._hover = False
-        self._pressed = False
-        self._photo = None
-        self._img_id = None
-        self._txt_id = None
-        self.configure(cursor="hand2")
-        self.bind("<Configure>", lambda e: self._render())
-        self.bind("<Enter>", self._on_enter)
-        self.bind("<Leave>", self._on_leave)
-        self.bind("<ButtonPress-1>", self._on_press)
-        self.bind("<ButtonRelease-1>", self._on_release)
-
-    # --- 状态 ---
-    def _on_enter(self, _=None):
-        if self._state == "normal":
-            self._hover = True
-            self._render()
-
-    def _on_leave(self, _=None):
-        self._hover = False
-        self._pressed = False
-        self._render()
-
-    def _on_press(self, _=None):
-        if self._state == "normal":
-            self._pressed = True
-
-    def _on_release(self, e=None):
-        if self._state != "normal" or not self._pressed:
-            return
-        self._pressed = False
-        inside = (0 <= e.x <= self.winfo_width() and 0 <= e.y <= self.winfo_height()) if e else True
-        if inside and self._cmd:
-            self._cmd()
-
-    def configure(self, cnf=None, **kw):
-        state = kw.pop("state", None)
-        text = kw.pop("text", None)
-        dirty = False
-        if state is not None and state != self._state:
-            self._state = state
-            self.configure(cursor="arrow" if state == "disabled" else "hand2")
-            dirty = True
-        if text is not None and text != self._text:
-            self._text = text
-            dirty = True
-        if cnf or kw:
-            super().configure(cnf, **kw)
-        if dirty:
-            self._render()
-
-    config = configure
-
-    # --- 绘制 ---
-    def _render(self):
-        w, h = self.winfo_width(), self.winfo_height()
-        if w <= 1 or h <= 1:
-            return
-        c1, c2 = self._colors
-        if self._state == "disabled":
-            c1, c2 = "#DCE6E9", "#E2EBEA"
-        elif self._hover:
-            c1, c2 = lighten(c1), lighten(c2)
-        try:
-            img = rounded_gradient((w, h), self._radius, c1, c2)
-        except Exception:
-            return
-        self._photo = ImageTk.PhotoImage(img)
-        fg = "#FFFFFF" if self._state == "normal" else "#8E9BAF"
-        if self._img_id is None:
-            self._img_id = self.create_image(0, 0, anchor="nw", image=self._photo)
-            self._txt_id = self.create_text(
-                w // 2, h // 2, text=self._text, fill=fg, font=self._font
-            )
-        else:
-            self.itemconfigure(self._img_id, image=self._photo)
-            self.itemconfigure(self._txt_id, fill=fg, text=self._text)
-            self.coords(self._txt_id, w // 2, h // 2)
-
-
-class GradientProgress(tk.Canvas):
-    """圆角渐变进度条。"""
-
-    def __init__(self, master, height=10, bg=CARD):
-        super().__init__(master, width=150, height=height, highlightthickness=0,
-                         bd=0, bg=bg)
-        self._frac = 0.0
-        self._photo = None
-        self.bind("<Configure>", lambda e: self._draw_track())
-
-    def set(self, frac):
-        try:
-            self._frac = max(0.0, min(1.0, float(frac)))
-        except (TypeError, ValueError):
-            self._frac = 0.0
-        self._draw_fill()
-
-    def _geom(self):
-        w, h = self.winfo_width(), self.winfo_height()
-        return w, h
-
-    def _draw_track(self):
-        self.delete("all")
-        w, h = self._geom()
-        if w <= 2:
-            return
-        r = h / 2.0
-        track = "#DFE9F8"
-        self.create_oval(0, 0, h, h, fill=track, outline="", tags="track")
-        self.create_oval(w - h, 0, w, h, fill=track, outline="", tags="track")
-        self.create_rectangle(r, 0, w - r, h, fill=track, outline="", tags="track")
-        self._draw_fill()
-
-    def _draw_fill(self):
-        self.delete("fill")
-        w, h = self._geom()
-        if w <= 2 or self._frac <= 0:
-            return
-        fw = max(int(w * self._frac), int(h))
-        fw = min(fw, w)
-        try:
-            img = rounded_gradient((fw, h), h // 2, *GRAD_BAR)
-        except Exception:
-            return
-        self._photo = ImageTk.PhotoImage(img)
-        self.create_image(0, 0, anchor="nw", image=self._photo, tags="fill")
-
-
-class CardHeader(tk.Canvas):
-    """绘制分层山景和随窗口缩放的标题。"""
-
-    def __init__(self, master, title, subtitle):
-        self.title = title
-        self.subtitle = subtitle
-        self.size = max(HEADER_H, tkfont.Font(family=FONT_FAMILY, size=17,
-                                             weight="bold").metrics("linespace") * 3)
-        super().__init__(master, height=self.size, highlightthickness=0, bd=0, bg=CARD)
-        self.bind("<Configure>", self._render)
-
-    def _render(self, event):
-        w, h = event.width, event.height
-        self.delete("all")
-        sky = top_rounded_gradient((w, h), RADIUS, ("#102A43", "#155963", "#348F89"))
-        draw = ImageDraw.Draw(sky)
-        cx, cy, r = int(.84*w), int(.39*h), int(.19*h)
-        draw.ellipse((cx-r, cy-r, cx+r, cy+r), fill="#FFE3AE")
-        for color, ridge in (
-            ("#62B8AE", [(.54,1), (.70,.36), (.78,.72), (.89,.35), (.93,.48), (1,.22)]),
-            ("#277B7B", [(.49,1), (.62,.59), (.68,.76), (.77,.29), (.86,.79), (1,.41)]),
-            ("#154858", [(.53,1), (.72,.68), (.79,.87), (.92,.47), (1,.71)]),
-        ):
-            draw.polygon([(int(x*w), int(y*h)) for x, y in ridge] + [(w,h)], fill=color)
-        self.photo = ImageTk.PhotoImage(sky)
-        self.create_image(0, 0, anchor="nw", image=self.photo)
-        self.create_text(24, h*.38, text=self.title, anchor="w", fill=CARD,
-                         font=(FONT_FAMILY, 17, "bold"))
-        self.create_text(25, h*.73, text=self.subtitle, anchor="w", fill="#BCEAE4",
-                         font=(FONT_FAMILY, 9))
-
-
-class Backdrop(tk.Canvas):
-    """整窗渐变背景 + 白色圆角卡片。"""
-
-    def __init__(self, master):
-        super().__init__(master, highlightthickness=0, bd=0, bg=CARD)
-        self._photo = None
-        self._item = self.create_image(0, 0, anchor="nw")
-        self._pending = None
-        self.bind("<Configure>", self._on_configure)
-
-    def _on_configure(self, event):
-        if self._pending:
-            self.after_cancel(self._pending)
-        self._pending = self.after(40, lambda: self._paint(event.width, event.height))
-
-    def _paint(self, w, h):
-        self._pending = None
-        if w <= 2 * MARGIN + 8 or h <= 2 * MARGIN + 8:
-            return
-        try:
-            bg = gradient_image((w, h), GRAD_BACKDROP).convert("RGBA")
-            shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            ImageDraw.Draw(shadow).rounded_rectangle(
-                [MARGIN + 2, MARGIN + 5, w - MARGIN + 2, h - MARGIN + 5],
-                radius=RADIUS, fill=(64, 92, 140, 70),
-            )
-            bg = Image.alpha_composite(bg, shadow.filter(ImageFilter.GaussianBlur(8)))
-            ImageDraw.Draw(bg).rounded_rectangle(
-                [MARGIN, MARGIN, w - MARGIN, h - MARGIN],
-                radius=RADIUS, fill=(255, 255, 255, 255),
-            )
-            self._photo = ImageTk.PhotoImage(bg.convert("RGB"))
-            self.itemconfigure(self._item, image=self._photo)
-        except Exception:
-            pass
-
-
-class ToggleSwitch(tk.Canvas):
-    """自绘小开关，替代 ttk.Checkbutton 的方框勾选。"""
-
-    W, H = 46, 24
-
-    def __init__(self, master, variable, command=None, bg=CARD):
-        super().__init__(master, width=self.W, height=self.H, highlightthickness=0,
-                         bd=0, bg=bg, cursor="hand2")
-        self.var = variable
-        self._cmd = command
-        self._photo = None
-        self.bind("<ButtonRelease-1>", self.toggle)
-        variable.trace_add("write", lambda *a: self._render())
-        self._render()
-
-    def toggle(self, _=None):
-        self.var.set(not bool(self.var.get()))
-        if self._cmd:
-            self._cmd()
-
-    def _render(self):
-        self.delete("all")
-        w, h = self.W, self.H
-        r = h / 2.0
-        on = bool(self.var.get())
-        try:
-            if on:
-                img = rounded_gradient((w, h), int(r), *GRAD_ACTION)
-                self._photo = ImageTk.PhotoImage(img)
-                self.create_image(0, 0, anchor="nw", image=self._photo)
-            else:
-                for x0, x1 in ((0, h), (w - h, w)):
-                    self.create_oval(x0, 0, x1, h, fill="#DCE6F5", outline="")
-                self.create_rectangle(r, 0, w - r, h, fill="#DCE6F5", outline="")
-        except Exception:
-            self.create_rectangle(0, 0, w, h, fill="#DCE6F5", outline="")
-        pad = 3
-        d = h - pad * 2
-        cx = (w - r) if on else r
-        self.create_oval(cx - d / 2.0, pad, cx + d / 2.0, pad + d,
-                         fill="#FFFFFF", outline="")
-
 
 class FileList(ttk.Frame):
-    def __init__(self, master):
-        super().__init__(master, style="Card.TFrame")
+    def __init__(self, master, illustration):
+        super().__init__(master, style="Panel.TFrame", padding=px(20))
         self.paths = []
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        head = ttk.Frame(self)
+        head.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, px(16)))
+        ttk.Label(head, text="待处理图片", style="Head.TLabel").pack(side="left")
+        self.count = ttk.Label(head, style="Soft.TLabel")
+        self.count.pack(side="left", padx=px(8))
+        ttk.Button(head, text="＋ 添加图片", command=self.add,
+                   style="Tint.TButton").pack(side="right")
         self.lb = tk.Listbox(
-            self, selectmode=tk.EXTENDED, activestyle="none", height=6, width=30,
-            bd=0, relief="flat", highlightthickness=1,
-            highlightbackground=LINE, highlightcolor="#269E93",
-            bg="#F5FAFA", fg="#33415C", font=(FONT_FAMILY, 10),
-            selectbackground="#BCEBE1", selectforeground="#1E2C42",
+            self, selectmode=tk.EXTENDED, activestyle="none", height=5, width=26,
+            bd=0, relief="flat", highlightthickness=1, exportselection=False,
+            highlightbackground=LINE, highlightcolor=FOCUS, bg=WELL, fg=INK,
+            font=(FONT, 10), selectbackground=MINT, selectforeground=SEA,
             selectborderwidth=0,
         )
-        sb = ttk.Scrollbar(self, orient="vertical", command=self.lb.yview,
-                     style="Slim.Vertical.TScrollbar")
-        self.lb.configure(yscrollcommand=sb.set)
-        self.lb.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns")
-        if DND_FILES:
-            self.drop_target_register(DND_FILES)
-            self.lb.drop_target_register(DND_FILES)
-            self.lb.dnd_bind("<<Drop>>", self._on_drop)
+        self.scroll = ttk.Scrollbar(self, command=self.lb.yview)
+        self.lb.configure(yscrollcommand=self.scroll.set)
+        self.lb.grid(row=1, column=0, sticky="nsew")
+        self.scroll.grid(row=1, column=1, sticky="ns")
+        self.tools = ttk.Frame(self)
+        self.tools.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(px(12), 0))
+        ttk.Button(self.tools, text="移除所选", command=self.remove).pack(side="left")
+        ttk.Button(self.tools, text="清空列表", command=self.clear).pack(side="right")
+        self.lb.bind("<Delete>", lambda _: self.remove())
 
-        btns = ttk.Frame(self, style="Card.TFrame")
-        btns.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
-        ttk.Button(btns, text="＋ 添加图片", command=self.add,
-                   takefocus=0).pack(side="left")
-        ttk.Button(btns, text="移除所选", command=self.remove,
-                   takefocus=0).pack(side="left", padx=6)
-        ttk.Button(btns, text="清空", command=self.clear,
-                   takefocus=0).pack(side="left")
-        self._count = tk.StringVar()
-        ttk.Label(btns, textvariable=self._count, style="Soft.TLabel").pack(side="right")
-
-        prompt = "拖入图片或点击选择" if DND_FILES else "点击选择图片"
-        self.hint = tk.Label(
-            self, text=prompt + "\nPNG · JPEG · WebP · BMP · TIFF", justify="center",
-            bg="#F5FAFA", fg="#17675F", font=(FONT_FAMILY, 10), cursor="hand2",
-        )
-        self.hint.bind("<Button-1>", lambda event: self.add())
-        self.lb.bind("<Button-1>", self._pick_when_empty, add="+")
+        self.art = illustration
+        self.hint = tk.Canvas(self, width=px(272), height=px(208), bd=0,
+                              highlightthickness=0, cursor="hand2", takefocus=True, bg=PAPER)
+        self.hint.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        self.hint.bind("<Configure>", self._paint)
+        for event in ("<Enter>", "<Leave>", "<FocusIn>", "<FocusOut>"):
+            self.hint.bind(event, self._paint)
+        for event in ("<ButtonRelease-1>", "<Return>", "<space>"):
+            self.hint.bind(event, lambda _: self.add())
         if DND_FILES:
-            self.hint.drop_target_register(DND_FILES)
-            self.hint.dnd_bind("<<Drop>>", self._on_drop)
+            for target in (self.lb, self.hint):
+                target.drop_target_register(DND_FILES)
+                target.dnd_bind("<<Drop>>", self._on_drop)
         self._sync()
 
-        self.rowconfigure(0, weight=1)
-        self.columnconfigure(0, weight=1)
-
-    def _pick_when_empty(self, event):
-        if not self.paths:
-            self.add()
-            return "break"
+    def _paint(self, event):
+        c = self.hint
+        w, h = c.winfo_width(), c.winfo_height()
+        if min(w, h) < 4:
+            return
+        hot = c.focus_get() == c or (0 <= c.winfo_pointerx() - c.winfo_rootx() < w and
+                                      0 <= c.winfo_pointery() - c.winfo_rooty() < h)
+        c.delete("all")
+        r = px(12)
+        corners = [2+r, 2, w-2-r, 2, w-2, 2, w-2, 2+r, w-2, h-2-r, w-2, h-2,
+                   w-2-r, h-2, 2+r, h-2, 2, h-2, 2, h-2-r, 2, 2+r, 2, 2]
+        c.create_polygon(corners, smooth=True, fill=MINT if hot else "#F3FAF8",
+                         outline=FOCUS if hot else "#8DBDB6", width=px(1), dash=(6, 5))
+        y = h // 2
+        if h > px(196):
+            c.create_image(w//2, y-px(32), image=self.art)
+            y += px(60)
+        prompt = "拖入图片，或点击选择" if DND_FILES else "点击选择图片"
+        c.create_text(w//2, y-px(8), text=prompt, fill=SEA if hot else INK,
+                      font=(FONT, 12, "bold"))
+        c.create_text(w//2, y+px(20), text="PNG · JPEG · WebP · BMP · TIFF",
+                      font=(FONT, 9), fill=MUTED)
 
     def _sync(self):
-        self._count.set(f"共 {len(self.paths)} 张")
+        self.count.configure(text=f"{len(self.paths)} 张")
         if self.paths:
-            self.hint.place_forget()
+            self.hint.grid_remove()
+            self.lb.grid()
+            self.scroll.grid()
+            self.tools.grid()
         else:
-            self.hint.place(in_=self.lb, relx=0.5, rely=0.5, anchor="center")
+            self.lb.grid_remove()
+            self.scroll.grid_remove()
+            self.tools.grid_remove()
+            self.hint.grid()
 
     def add(self):
         files = filedialog.askopenfilenames(title="选择图片", filetypes=IMAGE_TYPES)
@@ -583,7 +273,7 @@ class ModelLibrary:
         self.window = tk.Toplevel(self.root)
         self.window.title("超分模型库")
         self.window.transient(self.root)
-        self.window.configure(bg=CARD)
+        self.window.configure(bg=PAPER)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
 
         self.events = queue.Queue()
@@ -592,47 +282,40 @@ class ModelLibrary:
         self.closing = False
         self.rows = {}
 
-        shell = ttk.Frame(self.window, style="Card.TFrame", padding=18)
+        shell = ttk.Frame(self.window, padding=px(20))
         shell.pack(fill="both", expand=True)
-        ttk.Label(shell, text="可选超分模型", font=(FONT_FAMILY, 15, "bold"),
-                  foreground=INK_ACCENT).pack(anchor="w")
-        ttk.Label(
-            shell,
-            text="下载完成后会自动校验并选中模型。",
-            style="Soft.TLabel", wraplength=700, justify="left",
-        ).pack(anchor="w", pady=(4, 12))
-
-        cards = ttk.Frame(shell, style="Card.TFrame")
-        cards.pack(fill="both", expand=True)
+        ttk.Label(shell, text="超分模型库", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(shell, text="选择适合原图的风格。下载后会自动校验并选中模型。",
+                  style="Soft.TLabel").pack(anchor="w", pady=(px(4), px(16)))
+        self.installed = set()
         for name in self.OPTIONAL_MODELS:
             meta = MANIFEST[name]
-            card = ttk.LabelFrame(cards, text=f" {MODEL_HINTS[name][0]} ",
-                                  style="Card.TLabelframe", padding=(12, 8, 12, 9))
-            card.pack(fill="x", pady=(0, 8))
+            tk.Frame(shell, height=1, bg=LINE).pack(fill="x")
+            card = ttk.Frame(shell, padding=(0, px(12)))
+            card.pack(fill="x")
             card.columnconfigure(0, weight=1)
-            ttk.Label(card, text=meta["desc"], wraplength=640, justify="left").grid(
+            ttk.Label(card, text=MODEL_HINTS[name][0], font=(FONT, 11, "bold")).grid(
                 row=0, column=0, sticky="w")
-            ttk.Label(card, text=f"许可：{meta.get('license', '请查看模型来源')}",
-                      style="Soft.TLabel", wraplength=640, justify="left").grid(
-                row=1, column=0, sticky="w", pady=(3, 6))
-            bar = ttk.Progressbar(card, mode="determinate", maximum=100, length=180)
-            bar.grid(row=2, column=0, sticky="ew", padx=(0, 12))
-            info = ttk.Label(card, text="检查本地文件…", style="Soft.TLabel", width=24, anchor="e")
-            info.grid(row=2, column=1, sticky="e", padx=(0, 8))
-            button = ttk.Button(card, text="下载模型", command=lambda n=name: self.start(n))
-            button.grid(row=0, column=1, columnspan=2, rowspan=2, sticky="e", padx=(12, 0))
-            cancel = ttk.Button(card, text="取消", style="Ghost.TButton",
-                                command=self.cancel, state="disabled")
-            cancel.grid(row=0, column=1, columnspan=2, rowspan=2, sticky="e", padx=(12, 0))
+            ttk.Label(card, text=meta["desc"], style="Soft.TLabel").grid(
+                row=1, column=0, sticky="w", pady=px(4))
+            ttk.Label(card, text=meta["license"], style="Soft.TLabel").grid(
+                row=2, column=0, sticky="w")
+            bar = ttk.Progressbar(card, mode="determinate", maximum=100)
+            bar.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(px(8), 0))
+            bar.grid_remove()
+            info = ttk.Label(card, text="正在检查", style="Soft.TLabel", anchor="e", width=20)
+            info.grid(row=2, column=1, sticky="e", padx=(px(12), 0))
+            button = ttk.Button(card, text="下载模型", style="Tint.TButton",
+                                command=lambda n=name: self.start(n))
+            cancel = ttk.Button(card, text="取消", style="Ghost.TButton", command=self.cancel)
+            for control in (button, cancel):
+                control.grid(row=0, column=1, rowspan=2, sticky="e")
             cancel.grid_remove()
             self.rows[name] = (bar, info, button, cancel)
 
-        foot = ttk.Frame(shell, style="Card.TFrame")
-        foot.pack(fill="x", pady=(4, 0))
-        ttk.Label(foot, text="UltraSharp 使用 CC BY-NC-SA 4.0，仅限非商业用途。",
-                  style="Soft.TLabel", wraplength=500).pack(side="left")
-        ttk.Button(foot, text="关闭", command=self.close).pack(
-            side="right")
+        tk.Frame(shell, height=1, bg=LINE).pack(fill="x")
+        ttk.Button(shell, text="关闭", command=self.close).pack(anchor="e", pady=(px(12), 0))
+        self.window.bind("<Escape>", lambda _: self.close())
         self.window.after(100, self._poll)
         self._scan_existing()
         self.window.update_idletasks()
@@ -643,28 +326,37 @@ class ModelLibrary:
         self.window.geometry(f"+{max(0, x)}+{max(0, y)}")
 
     def _scan_existing(self):
-        for name, (bar, info, button, cancel) in self.rows.items():
+        for name, (_, info, button, _) in self.rows.items():
             path = os.path.join(MODEL_DIR, name)
             expected = MANIFEST[name]["sha256"]
             if os.path.isfile(path):
                 actual = sha256_file(path)
                 if actual == expected:
-                    size = os.path.getsize(path)
-                    bar.configure(value=100)
-                    info.configure(text=f"已下载 · {human(size)}")
-                    button.configure(text="已安装", state="disabled")
+                    self._installed(name, os.path.getsize(path))
                 else:
                     info.configure(text="校验失败")
                     button.configure(text="重新下载", state="normal")
             else:
                 info.configure(text="尚未下载")
 
+    def _installed(self, name, size):
+        self.installed.add(name)
+        bar, info, button, _ = self.rows[name]
+        bar.grid_remove()
+        info.configure(text=f"已安装 · {human(size)}", style="Good.TLabel")
+        button.configure(text="使用模型", state="normal", style="Tint.TButton")
+
     def start(self, name):
         if self.current_name:
+            return
+        if name in self.installed:
+            self.app._refresh_models(os.path.join(MODEL_DIR, name))
+            self.close()
             return
         self.current_name = name
         self.cancel_event = threading.Event()
         bar, info, button, cancel = self.rows[name]
+        bar.grid()
         bar.configure(value=0, mode="determinate")
         info.configure(text="正在连接模型源…")
         button.configure(state="disabled")
@@ -719,7 +411,7 @@ class ModelLibrary:
                         info.configure(text=f"已下载 {human(got)}")
                 else:
                     path, size, error = payload
-                    if bar.cget("mode") == "indeterminate":
+                    if str(bar.cget("mode")) == "indeterminate":
                         bar.stop()
                         bar.configure(mode="determinate")
                         bar._running_indeterminate = False
@@ -728,17 +420,16 @@ class ModelLibrary:
                     cancel.grid_remove()
                     button.grid()
                     for other, (_, _, other_button, _) in self.rows.items():
-                        if other != name and not other_button.cget("text") == "已安装":
+                        if other != name:
                             other_button.configure(state="normal")
                     if error:
+                        bar.grid_remove()
                         info.configure(text="已取消" if "取消" in error else "下载失败")
                         button.configure(state="normal")
                         if "取消" not in error:
                             messagebox.showerror("模型下载失败", error, parent=self.window)
                     else:
-                        bar.configure(value=100)
-                        info.configure(text=f"已校验 · {human(size)}")
-                        button.configure(text="已安装", state="disabled")
+                        self._installed(name, size)
                         self.app.q.put(("model_refresh", path))
                     if self.closing:
                         self._destroy()
@@ -766,396 +457,233 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("壁纸超分 · 扩图工具")
-        root.configure(bg=CARD)
 
         base_font = tkfont.nametofont("TkDefaultFont")
-        base_font.configure(family=FONT_FAMILY, size=10)
-        tkfont.nametofont("TkTextFont").configure(family=FONT_FAMILY, size=10)
+        base_font.configure(family=FONT, size=10)
+        tkfont.nametofont("TkTextFont").configure(family=FONT, size=10)
 
         self.q = queue.Queue()
         self.stop_event = threading.Event()
         self.busy = False
         self.model_library = None
 
-        self._init_style()
-
-        self.back = Backdrop(root)
-        self.back.pack(fill="both", expand=True)
-        self.card = ttk.Frame(self.back, style="Card.TFrame")
-        self._win = self.back.create_window(
-            MARGIN, MARGIN, anchor="nw", window=self.card
-        )
-        self.back.bind("<Configure>", self._on_back_resize, add="+")
-
+        configure_theme(root)
+        self.card = ttk.Frame(root, style="Desk.TFrame")
+        self.card.pack(fill="both", expand=True)
         self._build_layout()
         self.root.after(60, self._fit_window)
         self.root.after(100, self._poll)
 
-    # ---------------- 外观 ----------------
-    def _init_style(self):
-        st = ttk.Style(self.root)
-        try:
-            st.theme_use("clam")
-        except tk.TclError:
-            return
-
-        def s(name, **kw):
-            try:
-                st.configure(name, **kw)
-            except tk.TclError:
-                pass
-
-        def m(name, **kw):
-            try:
-                st.map(name, **kw)
-            except tk.TclError:
-                pass
-
-        s(".", background=CARD, foreground=INK, font=(FONT_FAMILY, 10), borderwidth=0)
-        s("Card.TFrame", background=CARD)
-        s("TFrame", background=CARD)
-        s("TLabel", background=CARD, foreground=INK)
-        s("Soft.TLabel", background=CARD, foreground=INK_SOFT, font=(FONT_FAMILY, 9))
-        s("Card.TLabelframe", background=CARD, bordercolor=LINE, borderwidth=1,
-          relief="solid", lightcolor=CARD, darkcolor=CARD)
-        s("Card.TLabelframe.Label", background=CARD, foreground=INK_ACCENT,
-          font=(FONT_FAMILY, 10, "bold"))
-
-        s("Horizontal.TProgressbar", background="#0B8277", troughcolor="#E5F4F1",
-          lightcolor="#0B8277", darkcolor="#0B8277", borderwidth=0, thickness=7)
-        s("TNotebook", background=CARD, borderwidth=0)
-        s("TNotebook.Tab", background="#EDF3FC", foreground="#5B6E8C",
-          padding=(22, 8), borderwidth=0, font=(FONT_FAMILY, 10, "bold"))
-        m("TNotebook.Tab",
-          background=[("selected", "#153E50"), ("active", "#E2ECFA")],
-          foreground=[("selected", CARD), ("active", "#3F5A80")])
-
-        s("TButton", background="#E5F4F1", foreground="#105F59", bordercolor="#C8E6DF",
-          lightcolor="#E5F4F1", darkcolor="#E5F4F1", relief="flat",
-          padding=(12, 6), font=(FONT_FAMILY, 10))
-        m("TButton",
-          background=[("disabled", "#F3F6FB"), ("pressed", "#BDE7DF"), ("active", "#D0EEE8")],
-          foreground=[("disabled", "#AAB6C8")],
-          bordercolor=[("active", "#87CBC0")])
-
-        s("Ghost.TButton", background=CARD, foreground=DANGER, bordercolor="#F2D6E2",
-          lightcolor=CARD, darkcolor=CARD, padding=(10, 6), font=(FONT_FAMILY, 10))
-        m("Ghost.TButton",
-          background=[("active", "#FDEDF4"), ("pressed", "#FBE2EE"), ("disabled", "#F7F9FC")],
-          foreground=[("disabled", "#C2CAD8")])
-
-        s("TCombobox", fieldbackground="#FBFCFF", background="#E5F4F1",
-          bordercolor=LINE, lightcolor="#FBFCFF", darkcolor="#FBFCFF",
-          arrowcolor="#5B7CA8", padding=(6, 4),
-          selectbackground="#E5F4F1", selectforeground=INK)
-        m("TCombobox",
-          fieldbackground=[("readonly", "#FBFCFF"), ("disabled", "#F4F7FB")],
-          bordercolor=[("focus", "#269E93")])
-
-        s("TEntry", fieldbackground="#FBFCFF", bordercolor=LINE,
-          lightcolor="#FBFCFF", darkcolor="#FBFCFF", padding=(6, 4))
-        m("TEntry",
-          fieldbackground=[("disabled", "#F4F7FB")],
-          bordercolor=[("focus", "#269E93")])
-
-        s("TCheckbutton", background=CARD, foreground=INK, font=(FONT_FAMILY, 10),
-          padding=(2, 3))
-        m("TCheckbutton", background=[("active", CARD)])
-        for opt, val in (("indicatorbackground", "#E4EFFE"),
-                         ("indicatorforeground", INK_ACCENT),
-                         ("indicatorrelief", "flat"),
-                         ("indicatormargin", 5)):
-            try:
-                st.configure("TCheckbutton", **{opt: val})
-            except tk.TclError:
-                pass
-        # 细一号的滚动条：沿用 clam 默认布局（保证可见），只改配色与宽度
-        s("Slim.Vertical.TScrollbar", background="#D3E0F2", troughcolor="#F7FAFF",
-          bordercolor="#F7FAFF", lightcolor="#D3E0F2", darkcolor="#D3E0F2",
-          arrowcolor="#8FA6C4", width=10, arrowsize=10, relief="flat")
-        m("Slim.Vertical.TScrollbar",
-          background=[("active", "#BBD2EC"), ("pressed", "#A7C4E6")])
-
-        s("Vertical.TScrollbar", background="#DCE7F6", troughcolor=CARD,
-          bordercolor=CARD, arrowcolor="#8FA6C4", width=12,
-          lightcolor="#DCE7F6", darkcolor="#DCE7F6")
-        m("Vertical.TScrollbar", background=[("active", "#C9DAF0")])
-
-    def _on_back_resize(self, event):
-        w, h = event.width, event.height
-        self.back.itemconfigure(
-            self._win, width=max(w - 2 * MARGIN, 120), height=max(h - 2 * MARGIN, 120)
-        )
-
     def _fit_window(self):
-        """按内容与屏幕（含 DPI 缩放）算出合适尺寸，保证一打开就完整可见。"""
         self.root.update_idletasks()
-        try:
-            scaling = float(self.root.tk.call("tk", "scaling")) / (96.0 / 72.0)
-        except Exception:
-            scaling = 1.0
-        scaling = min(max(scaling, 0.8), 2.0)
-
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        need_w = self.card.winfo_reqwidth() + 2 * MARGIN + 10
-        need_h = self.card.winfo_reqheight() + 2 * MARGIN + 10
+        need_w, need_h = self._min_size
+        w = min(max(need_w, px(960)), sw - 40)
+        h = min(max(need_h, px(620)), sh - 96)
+        x, y = max((sw - w) // 2, 0), max((sh - h) // 2 - 20, 0)
+        self.root.geometry(os.getenv("TX_GEOM") or f"{w}x{h}+{x}+{y}")
+        self.root.minsize(min(w, need_w), min(h, need_h))
 
-        base_w = int(900 * scaling)
-        base_h = int(620 * scaling)
-        # 以内容需求为主，再兜底一个最小宽度，最后不超过屏幕
-        w = min(max(need_w, base_w), sw - 80)
-        h = min(max(need_h, base_h), sh - 110)
-        w = max(w, 700)
-        h = max(h, 520)
-
-        x = max((sw - w) // 2, 0)
-        y = max((sh - h) // 2 - 20, 0)
-        geom = os.environ.get("TX_GEOM")
-        self.root.geometry(geom or f"{w}x{h}+{x}+{y}")
-        self.root.minsize(min(need_w, w, sw - 20), min(need_h, h, sh - 60))
-        if os.environ.get("TX_SELFTEST"):
-            print(f"selftest window={w}x{h} need={need_w}x{need_h} screen={sw}x{sh} scale={scaling:.2f}")
-
-    # ---------------- 布局 ----------------
     def _build_layout(self):
         c = self.card
         c.columnconfigure(0, weight=1)
-        c.rowconfigure(1, weight=5)
-        c.rowconfigure(4, weight=1)
+        c.rowconfigure(1, weight=1)
+        self.mode = tk.StringVar(value="sr")
+        header = ttk.Frame(c, padding=(px(24), px(14)))
+        header.grid(row=0, column=0, sticky="ew")
+        header.columnconfigure((0, 2), weight=1, uniform="side")
+        self.logo = landscape((px(36), px(36)), logo=True)
+        ttk.Label(header, image=self.logo, text="  超分扩图工具", compound="left",
+                  style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        modes = ttk.Frame(header, style="Inset.TFrame", padding=px(4))
+        modes.grid(row=0, column=1)
+        for key, label in (("sr", "图片超分"), ("op", "智能扩图")):
+            ttk.Radiobutton(modes, text=label, value=key, variable=self.mode, width=10,
+                            style="Mode.TRadiobutton", command=self._switch_mode).pack(side="left")
+        ttk.Label(header, text=f"●  本地运行   ·   CPU {THREADS} 线程",
+                  style="Good.TLabel").grid(row=0, column=2, sticky="e")
 
-        # 顶部渐变头
-        self.header = CardHeader(
-            c, "壁纸超分 · 扩图工具", "本地处理    /    批量增强    /    最高 16×"
-        )
-        self.header.grid(row=0, column=0, sticky="ew")
-
-        body = ttk.Frame(c, style="Card.TFrame", padding=(18, 14, 18, 0))
-        body.grid(row=1, column=0, sticky="nsew")
-        body.columnconfigure(0, weight=1)
-        body.rowconfigure(0, weight=1)
-        self._build_tabs(body)
-
+        self.pages = {}
+        panels = []
+        art = landscape((px(180), px(117)))
+        for key in ("sr", "op"):
+            page = ttk.Frame(c, style="Desk.TFrame")
+            page.grid(row=1, column=0, sticky="nsew", padx=px(16), pady=(px(16), px(8)))
+            page.rowconfigure(0, weight=1)
+            page.columnconfigure(0, weight=1)
+            files = FileList(page, art)
+            files.grid(row=0, column=0, sticky="nsew", padx=(0, px(8)))
+            settings = ttk.Frame(page, style="Panel.TFrame", padding=px(20))
+            panels.append(settings)
+            settings.grid(row=0, column=1, sticky="nsew")
+            settings.columnconfigure(0, weight=1)
+            settings.rowconfigure(6, weight=1)
+            self.pages[key] = page
+            if key == "sr":
+                self.sr_list = files
+                self._build_sr(settings)
+            else:
+                self.op_list = files
+                self._build_op(settings)
         self._build_output_bar(c)
         self._build_progress(c)
         self._build_log(c)
+        self.root.update_idletasks()
+        width = max(px(336), *(panel.winfo_reqwidth() for panel in panels))
+        for page in self.pages.values():
+            page.columnconfigure(1, minsize=width)
+        # Size for both modes once, then keep hidden controls out of the tab order.
+        self.root.update_idletasks()
+        self._min_size = c.winfo_reqwidth(), c.winfo_reqheight()
+        self._toggle_custom()
+        self._switch_mode()
 
-    def _build_output_bar(self, parent):
-        f = ttk.LabelFrame(parent, text=" 输出位置 ", style="Card.TLabelframe",
-                           padding=(10, 8, 10, 8))
-        f.grid(row=2, column=0, sticky="ew", padx=18, pady=(10, 0))
-        self.use_src = tk.BooleanVar(value=True)
-        self.src_switch = ToggleSwitch(f, self.use_src, command=self._toggle_outdir)
-        self.src_switch.grid(row=0, column=0, sticky="w")
-        ttk.Label(f, text="保存到原图目录").grid(
-            row=0, column=1, sticky="w", padx=(8, 0)
-        )
-        self.out_dir = tk.StringVar()
-        self.dir_entry = ttk.Entry(f, textvariable=self.out_dir)
-        self.dir_entry.grid(row=0, column=2, sticky="ew", padx=(14, 6))
-        self.dir_btn = ttk.Button(f, text="浏览…", command=self._pick_dir)
-        self.dir_btn.grid(row=0, column=3, sticky="e")
-        f.columnconfigure(2, weight=1)
-        self._toggle_outdir()
+    def _switch_mode(self):
+        for key, page in self.pages.items():
+            if key == self.mode.get():
+                page.grid()
+            else:
+                page.grid_remove()
 
-    def _build_progress(self, parent):
-        box = ttk.Frame(parent, style="Card.TFrame")
-        box.grid(row=3, column=0, sticky="ew", padx=18, pady=(12, 0))
-        box.columnconfigure(1, weight=1)
-        self.prog = tk.DoubleVar(value=0)
-        self.progbar = GradientProgress(box, height=7)
-        self.progbar.grid(row=0, column=0, columnspan=2, sticky="ew")
-        self.percent = tk.StringVar(value="0%")
-
-        def update_progress(*args):
-            value = self.prog.get()
-            self.progbar.set(value / 100)
-            self.percent.set(f"{int(value)}%")
-
-        self.prog.trace_add("write", update_progress)
-        ttk.Label(box, textvariable=self.percent, foreground=INK_ACCENT,
-                  font=(FONT_FAMILY, 10, "bold")).grid(row=0, column=2, padx=(12, 0))
-        self.status = tk.StringVar(value="就绪")
-        ttk.Label(box, textvariable=self.status, style="Soft.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(6, 0)
-        )
-        ttk.Label(
-            box, text=f"CPU 线程 {THREADS}", style="Soft.TLabel"
-        ).grid(row=1, column=1, columnspan=2, sticky="e", pady=(6, 0))
-
-    def _build_log(self, parent):
-        f = ttk.LabelFrame(parent, text=" 处理记录 ", style="Card.TLabelframe",
-                           padding=(10, 8, 10, 10))
-        f.grid(row=4, column=0, sticky="nsew", padx=18, pady=(10, 14))
-        f.columnconfigure(0, weight=1)
-        f.rowconfigure(0, weight=1)
-        self.log = tk.Text(
-            f, height=3, width=48, wrap="none", state="disabled", bd=0, relief="flat",
-            bg="#F5FAFA", fg="#3B4A63", font=(FONT_LOG, 9),
-            insertbackground=INK, padx=8, pady=6,
-            highlightthickness=1, highlightbackground=LINE, highlightcolor="#269E93",
-        )
-        sb = ttk.Scrollbar(f, orient="vertical", command=self.log.yview,
-                           style="Slim.Vertical.TScrollbar")
-        self.log.configure(yscrollcommand=sb.set)
-        self.log.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns")
-
-    def _build_tabs(self, parent):
-        nb = ttk.Notebook(parent)
-        nb.grid(row=0, column=0, sticky="nsew")
-
-        # ---- 超分 ----
-        sr = ttk.Frame(nb, style="Card.TFrame", padding=(0, 12, 0, 0))
-        nb.add(sr, text="  图片超分  ")
-        sr.rowconfigure(0, weight=1)
-        sr.columnconfigure(0, weight=1)
-        left = ttk.LabelFrame(sr, text=" 待处理图片 ", style="Card.TLabelframe",
-                              padding=(10, 10, 10, 10))
-        left.grid(row=0, column=0, sticky="nsew")
-        left.rowconfigure(0, weight=1)
-        left.columnconfigure(0, weight=1)
-        self.sr_list = FileList(left)
-        self.sr_list.grid(row=0, column=0, sticky="nsew")
-
-        right = self._param_card(sr)
-        right.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
-        right.columnconfigure(1, weight=1)
-        right.columnconfigure(0, minsize=tkfont.nametofont("TkDefaultFont").measure("放大倍数  "))
-        right.rowconfigure(2, weight=1)
-
+    def _build_sr(self, panel):
+        top = ttk.Frame(panel)
+        top.grid(row=0, column=0, sticky="ew")
+        ttk.Label(top, text="超分设置", style="Head.TLabel").pack(side="left")
+        ttk.Button(top, text="模型库", command=self._open_model_library,
+                   style="Tint.TButton").pack(side="right")
         self.models = list_sr_models()
         self.model_var = tk.StringVar(value=self.models[0][0])
-        ttk.Label(right, text="模型").grid(row=0, column=0, sticky="w", pady=(2, 4))
-        self.model_cb = ttk.Combobox(
-            right, textvariable=self.model_var, values=[m[0] for m in self.models],
-            state="readonly", width=18,
-        )
-        self.model_cb.grid(row=0, column=1, sticky="ew", pady=(2, 4))
-        self.model_cb.bind("<<ComboboxSelected>>", lambda e: self._refresh_scales())
-
-        ttk.Label(right, text="放大倍数").grid(row=1, column=0, sticky="w", pady=(2, 4))
-        self.scale_opts = []
-        self.scale_var = tk.StringVar(value="")
-        self.scale_cb = ttk.Combobox(
-            right, textvariable=self.scale_var, state="readonly", width=14,
-        )
-        self.scale_cb.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(2, 4))
-
-        ttk.Button(
-            right, text="模型库", command=self._open_model_library,
-        ).grid(row=0, column=2, sticky="e", padx=(8, 0), pady=(2, 4))
-
-        ttk.Label(
-            right,
-            text="多轮推理耗时较长，建议先用原生倍率预览。",
-            style="Soft.TLabel", justify="left",
-        ).grid(row=2, column=0, columnspan=3, sticky="nw", pady=(6, 8))
-        self.sr_start, self.sr_stop = self._action_row(
-            right, 3, "开始超分", lambda: self._start("sr")
-        )
-        self._tip(right, 5)
+        self.model_cb = self._field(panel, 1, "超分模型", self.model_var, self.models)
+        self.model_cb.bind("<<ComboboxSelected>>", lambda _: self._refresh_scales())
+        ttk.Label(panel, text="放大倍率").grid(row=3, column=0, sticky="w",
+                                               pady=(px(16), px(4)))
+        self.scale_var = tk.StringVar()
+        self.scale_grid = ttk.Frame(panel)
+        self.scale_grid.grid(row=4, column=0, sticky="ew")
+        self.scale_hint = ttk.Label(panel, style="Soft.TLabel")
+        self.scale_hint.grid(row=5, column=0, sticky="w", pady=(px(8), 0))
         self._refresh_scales()
+        self.sr_start, self.sr_stop = self._action_row(panel, "开始超分", "sr")
 
-        # ---- 扩图 ----
-        op = ttk.Frame(nb, style="Card.TFrame", padding=(0, 12, 0, 0))
-        nb.add(op, text="  智能扩图  ")
-        op.rowconfigure(0, weight=1)
-        op.columnconfigure(0, weight=1)
-        left2 = ttk.LabelFrame(op, text=" 待处理图片 ", style="Card.TLabelframe",
-                               padding=(10, 10, 10, 10))
-        left2.grid(row=0, column=0, sticky="nsew")
-        left2.rowconfigure(0, weight=1)
-        left2.columnconfigure(0, weight=1)
-        self.op_list = FileList(left2)
-        self.op_list.grid(row=0, column=0, sticky="nsew")
-
-        right2 = self._param_card(op)
-        right2.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
-        right2.columnconfigure(1, weight=1)
-        right2.columnconfigure(0, minsize=tkfont.nametofont("TkDefaultFont").measure("填补精度  "))
-        right2.rowconfigure(3, weight=1)
-        ttk.Label(right2, text="比例").grid(row=0, column=0, sticky="w", pady=(2, 4))
+    def _build_op(self, panel):
+        ttk.Label(panel, text="扩图设置", style="Head.TLabel").grid(row=0, column=0, sticky="w")
         self.ratio_var = tk.StringVar(value=RATIOS[0][0])
-        cb = ttk.Combobox(
-            right2, textvariable=self.ratio_var, values=[r[0] for r in RATIOS],
-            state="readonly", width=18,
-        )
-        cb.grid(row=0, column=1, sticky="ew", pady=(2, 4))
-        cb.bind("<<ComboboxSelected>>", lambda e: self._toggle_custom())
-
-        self.custom_frame = ttk.Frame(right2, style="Card.TFrame")
-        self.custom_frame.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
-        ttk.Label(self.custom_frame, text="宽", style="Soft.TLabel").pack(side="left")
-        self.cw = tk.StringVar(value="2560")
-        self.cw_entry = ttk.Entry(self.custom_frame, textvariable=self.cw, width=7)
-        self.cw_entry.pack(side="left", padx=(4, 10))
-        ttk.Label(self.custom_frame, text="高", style="Soft.TLabel").pack(side="left")
-        self.ch = tk.StringVar(value="1600")
-        self.ch_entry = ttk.Entry(self.custom_frame, textvariable=self.ch, width=7)
-        self.ch_entry.pack(side="left", padx=(4, 0))
-
-        ttk.Label(right2, text="填补精度").grid(row=2, column=0, sticky="w", pady=4)
+        ratio = self._field(panel, 1, "画布比例", self.ratio_var, RATIOS)
+        ratio.bind("<<ComboboxSelected>>", lambda _: self._toggle_custom())
+        self.custom_frame = ttk.Frame(panel)
+        self.custom_frame.grid(row=3, column=0, sticky="ew", pady=(px(8), 0))
+        self.custom_frame.columnconfigure((1, 3), weight=1)
+        self.cw, self.ch = tk.StringVar(value="2560"), tk.StringVar(value="1600")
+        for col, label, var in ((0, "宽", self.cw), (2, "高", self.ch)):
+            ttk.Label(self.custom_frame, text=label).grid(row=0, column=col, padx=px(8))
+            ttk.Entry(self.custom_frame, textvariable=var, width=5).grid(
+                row=0, column=col+1, sticky="ew")
         self.quality_var = tk.StringVar(value=QUALITY[1][0])
-        ttk.Combobox(
-            right2, textvariable=self.quality_var, values=[q[0] for q in QUALITY],
-            state="readonly", width=14,
-        ).grid(row=2, column=1, sticky="ew", pady=4)
+        self._field(panel, 4, "填补精度", self.quality_var, QUALITY)
+        ttk.Label(panel, text="保留原图，按比例补齐两侧或上下边缘。",
+                  style="Soft.TLabel").grid(row=6, column=0, sticky="nw", pady=px(8))
+        self.op_start, self.op_stop = self._action_row(panel, "开始扩图", "op")
 
-        ttk.Label(
-            right2,
-            text="按目标比例自动补齐左右或上下边缘。",
-            style="Soft.TLabel", justify="left",
-        ).grid(row=3, column=0, columnspan=2, sticky="nw", pady=(4, 8))
-        self.op_start, self.op_stop = self._action_row(
-            right2, 4, "开始扩图", lambda: self._start("op")
-        )
-        self._tip(right2, 6)
+    @staticmethod
+    def _field(panel, row, label, variable, options):
+        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w",
+                                          pady=(px(16), px(8)))
+        combo = ttk.Combobox(panel, textvariable=variable, values=[opt[0] for opt in options],
+                             state="readonly", width=18, font=(FONT, 10))
+        combo.grid(row=row+1, column=0, sticky="ew")
+        return combo
 
-        self._toggle_custom()
-        self.root.update_idletasks()
-        panel_width = max(right.winfo_reqwidth(), right2.winfo_reqwidth())
-        for page in (sr, op):
-            page.columnconfigure(1, minsize=panel_width + 14)
-
-    def _tip(self, parent, row):
-        ttk.Label(
-            parent,
-            text="图片仅在本机处理，不会上传。",
-            style="Soft.TLabel", justify="left",
-        ).grid(row=row, column=0, columnspan=2, sticky="sw", pady=(10, 0))
-
-    def _param_card(self, parent):
-        return ttk.LabelFrame(parent, text=" 处理设置 ", style="Card.TLabelframe",
-                              padding=(12, 10, 12, 12))
-
-    def _action_row(self, parent, row, text, command):
-        box = ttk.Frame(parent, style="Card.TFrame")
-        box.grid(row=row, column=0, columnspan=3, sticky="ew", pady=(10, 2))
-        box.columnconfigure(0, weight=1)
-        start = GradientButton(box, text, command=command, height=40)
+    def _action_row(self, panel, text, mode):
+        row = ttk.Frame(panel)
+        row.grid(row=7, column=0, sticky="ew", pady=(px(16), 0))
+        row.columnconfigure(0, weight=1)
+        start = ttk.Button(row, text=text, style="Action.TButton",
+                           command=lambda: self._start(mode))
         start.grid(row=0, column=0, sticky="ew")
-        stop = ttk.Button(box, text="停止", style="Ghost.TButton", width=6,
-                          command=self._stop, state="disabled")
-        stop.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        stop = ttk.Button(row, text="停止", style="Ghost.TButton", command=self._stop)
+        stop.grid(row=0, column=1, sticky="nsew", padx=(px(8), 0))
+        stop.grid_remove()
         return start, stop
 
-    # ---------------- 辅助 ----------------
-    def _toggle_outdir(self):
-        on = self.use_src.get()
-        state = "disabled" if on else "normal"
-        self.dir_entry.configure(state=state)
-        self.dir_btn.configure(state=state)
+    def _build_output_bar(self, parent):
+        panel = ttk.Frame(parent, style="Panel.TFrame", padding=(px(20), px(12)))
+        panel.grid(row=2, column=0, sticky="ew", padx=px(16))
+        panel.columnconfigure(1, weight=1)
+        ttk.Label(panel, text="输出位置", font=(FONT, 10, "bold")).grid(row=0, column=0)
+        self.use_src = tk.BooleanVar(value=True)
+        self.out_dir = tk.StringVar()
+        self.same_dir = ttk.Button(panel, text="与原图保存在同一文件夹", style="Link.TButton",
+                                   command=self._edit_outdir)
+        self.same_dir.grid(row=0, column=1, sticky="w", padx=px(4))
+        self.dir_entry = ttk.Entry(panel, textvariable=self.out_dir)
+        self.dir_entry.grid(row=0, column=1, sticky="ew", padx=px(16))
+        self.reset_dir = ttk.Button(panel, text="恢复默认", command=self._reset_outdir,
+                                    style="Link.TButton")
+        self.reset_dir.grid(row=0, column=2, padx=(0, px(8)))
+        ttk.Button(panel, text="选择文件夹…", command=self._pick_dir).grid(row=0, column=3)
+        self._reset_outdir()
 
-    def _toggle_custom(self):
-        custom = self.ratio_var.get() == "自定义"
-        state = "normal" if custom else "disabled"
-        self.cw_entry.configure(state=state)
-        self.ch_entry.configure(state=state)
+    def _reset_outdir(self):
+        self.use_src.set(True)
+        self.same_dir.grid()
+        self.dir_entry.grid_remove()
+        self.reset_dir.grid_remove()
+
+    def _edit_outdir(self):
+        self.use_src.set(False)
+        self.same_dir.grid_remove()
+        self.dir_entry.grid()
+        self.dir_entry.focus_set()
+        self.dir_entry.xview_moveto(1)
+        self.reset_dir.grid()
 
     def _pick_dir(self):
-        d = filedialog.askdirectory(title="选择输出目录")
-        if d:
-            self.out_dir.set(d)
+        path = filedialog.askdirectory(title="选择输出目录")
+        if path:
+            self.out_dir.set(path)
+            self._edit_outdir()
+
+    def _toggle_custom(self):
+        if self.ratio_var.get() == "自定义":
+            self.custom_frame.grid()
+        else:
+            self.custom_frame.grid_remove()
+
+    def _build_progress(self, parent):
+        bar = ttk.Frame(parent, style="Desk.TFrame")
+        bar.grid(row=3, column=0, sticky="ew", padx=px(24), pady=px(8))
+        bar.columnconfigure(1, weight=1)
+        self.status = tk.StringVar(value="就绪")
+        ttk.Label(bar, textvariable=self.status, style="Desk.TLabel").grid(row=0, column=0)
+        self.prog = tk.DoubleVar(value=0)
+        ttk.Progressbar(bar, variable=self.prog, maximum=100).grid(
+            row=0, column=1, sticky="ew", padx=px(16))
+        self.percent = tk.StringVar(value="0%")
+        self.prog.trace_add("write", lambda *_: self.percent.set(f"{int(self.prog.get())}%"))
+        ttk.Label(bar, textvariable=self.percent, style="Desk.TLabel",
+                  width=5, anchor="e").grid(row=0, column=2)
+        log_button = ttk.Button(bar, text="处理记录", style="Log.TButton", command=self._show_log)
+        log_button.grid(row=0, column=3, padx=(px(12), 0))
+
+    def _build_log(self, parent):
+        self.history = tk.Toplevel(parent)
+        self.history.withdraw()
+        self.history.title("处理记录")
+        self.history.protocol("WM_DELETE_WINDOW", self.history.withdraw)
+        self.history.transient(self.root)
+        self.history.bind("<Escape>", lambda _: self.history.withdraw())
+        self.log = tk.Text(self.history, height=14, width=72, wrap="word", state="disabled",
+                           bd=0, bg=WELL, fg=INK, font=(FONT, 10), padx=px(12),
+                           pady=px(8), highlightthickness=0)
+        sb = ttk.Scrollbar(self.history, command=self.log.yview)
+        self.log.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.log.pack(fill="both", expand=True)
+
+    def _show_log(self):
+        self.history.deiconify()
+        self.history.lift()
+        self.log.see(tk.END)
 
     def _open_model_library(self):
         if self.model_library and self.model_library.window.winfo_exists():
@@ -1200,8 +728,11 @@ class App:
         state = "disabled" if busy else "normal"
         self.sr_start.configure(state=state)
         self.op_start.configure(state=state)
-        self.sr_stop.configure(state="normal" if busy else "disabled")
-        self.op_stop.configure(state="normal" if busy else "disabled")
+        for button in (self.sr_stop, self.op_stop):
+            if busy:
+                button.grid()
+            else:
+                button.grid_remove()
 
     def _stop(self):
         if self.busy:
@@ -1217,10 +748,11 @@ class App:
             self.status.set("已停止")
             self._append_log("—— 已用户停止 ——")
         else:
-            self.status.set("出错，详见日志")
+            self.status.set("处理失败，请查看处理记录")
             self._append_log(err)
+            self._show_log()
             messagebox.showerror("出错", "处理失败：\n\n" + err.strip().splitlines()[-1]
-                                 + "\n\n完整信息见日志窗口或 运行日志.txt")
+                                 + "\n\n完整信息见「处理记录」")
 
     # ---------------- 任务 ----------------
     def _current_model(self):
@@ -1232,17 +764,42 @@ class App:
         return "", 4
 
     def _refresh_scales(self):
-        """模型变了就重建倍率下拉。"""
         _, native = self._current_model()
         self.scale_opts = scale_options(native)
-        labels = [s[0] for s in self.scale_opts]
-        self.scale_cb.configure(values=labels)
-        if self.scale_var.get() not in labels:
-            self.scale_var.set(labels[0])
+        if self.scale_var.get() not in dict(self.scale_opts):
+            self.scale_var.set(self.scale_opts[0][0])
+        for child in self.scale_grid.winfo_children():
+            child.destroy()
+        cols = (len(self.scale_opts) + 1) // 2
+        for col in range(4):
+            self.scale_grid.columnconfigure(col, weight=int(col < cols), uniform="scale" if col < cols else "")
+        for i, (label, factor) in enumerate(sorted(self.scale_opts, key=lambda opt: opt[1])):
+            row, col = divmod(i, cols)
+            button = ttk.Radiobutton(self.scale_grid, text=f"{factor:g}×", value=label,
+                                     variable=self.scale_var, style="Scale.TRadiobutton",
+                                     command=self._scale_note)
+            button.grid(row=row, column=col, sticky="ew", pady=px(4),
+                        padx=(0, px(8) if col < cols - 1 else 0))
+        self._scale_note()
+
+    def _scale_note(self):
+        path, native = self._current_model()
+        factor = dict(self.scale_opts)[self.scale_var.get()]
+        if not path:
+            text = "请先在模型库下载一个模型。"
+        elif os.path.basename(path) not in MODEL_HINTS:
+            text = "运行时将自动检测模型原生倍率。"
+        elif factor == native:
+            text = f"当前模型原生倍率为 {native}×。"
+        elif factor > native:
+            text = "多轮放大，耗时和内存占用较高。"
+        else:
+            text = f"先放大至 {native}×，再缩小到 {factor:g}×。"
+        self.scale_hint.configure(text=text)
 
     def _refresh_models(self, preferred_path=None):
         old_label = self.model_var.get()
-        old_path = preferred_path or self._current_model()[1]
+        old_path = preferred_path or self._current_model()[0]
         self.models = list_sr_models()
         self.model_cb.configure(values=[model[0] for model in self.models])
         selected = next((model for model in self.models if model[1] == old_path), None)

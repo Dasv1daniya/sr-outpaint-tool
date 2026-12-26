@@ -10,6 +10,12 @@
 - **图形界面**：可点选或直接把图片拖入待处理框；模型库提供下载进度、取消和 SHA-256 校验，窗口按内容与屏幕自动定尺寸
 - **大图预检**：处理前估算输入、输出尺寸和内存占用；输入超过 50 MP、输出超过 40 MP 或预计工作内存超过 1.5 GiB 时，可确认继续或取消。未登记的超分模型按最高支持倍率 16x 保守估算内存
 
+## 使用界面
+
+顶部的「图片超分」和「智能扩图」各自保留待处理列表。拖入或点选图片后，在右侧选择倍率或画布比例。倍率下方会提示当前模型如何放大图片。
+
+图片默认保存在原图目录。点「选择文件夹」可更换目录，也可以点击默认路径说明后直接输入。点「恢复默认」即可改回。处理时可在底部查看进度，点击「处理记录」打开日志窗口。
+
 ![超分页](docs/ui-sr.png)
 ![扩图页](docs/ui-outpaint.png)
 ![模型库](docs/ui-models.png)
@@ -70,6 +76,7 @@ python main.py
 
 ```
 main.py                 # 入口与图形界面
+ui_theme.py             # 工作台样式、缩放与山景插画
 core/
   sr.py                 # 超分（Real-ESRGAN）推理
   outpaint.py           # 扩图（LaMa）推理
@@ -101,7 +108,7 @@ tools/
 
 ### 换一个超分模型
 
-界面「参数 → 模型」下拉框会列出 `models/` 下所有 `.onnx`（扩图模型除外）。想让某种图片效果更好，直接换模型即可，不用改代码：
+界面「图片超分 → 超分模型」下拉框会列出 `models/` 下所有 `.onnx`（扩图模型除外）。想让某种图片效果更好，直接换模型即可，不用改代码：
 
 ```bash
 python tools/fetch_models.py --list       # 看内置清单
@@ -133,7 +140,7 @@ python tools/fetch_models.py --only UltraSharp
 
 放任何满足 `1×3×H×W → 1×3×NH×NW`（RGB，0~1）的 ONNX 都能用，倍率由程序探测，详见 [models/README.md](models/README.md)。
 
-可选模型不会随仓库打包。打开“超分”页的参数卡，点击“模型库”，即可查看许可、进度并下载；SHA-256 校验通过后会自动出现在模型下拉框中。也可用命令行下载。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
+可选模型不会随仓库打包。打开“图片超分”页，点击“超分设置”旁的“模型库”，即可查看许可、进度并下载；SHA-256 校验通过后会自动出现在模型下拉框中。也可用命令行下载。NomosWebPhoto RealPLKSR 使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)（需署名 Phhofm；ONNX 转换由 kortique 完成），NMKD Siax 使用 [WTFPL](http://www.wtfpl.net/)。UltraSharp 使用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，只能非商业使用，且衍生作品须按相同许可共享。
 
 ## 许可
 

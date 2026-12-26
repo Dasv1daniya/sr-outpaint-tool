@@ -7,13 +7,13 @@
 一、功能
 ────────────────────────────────
 1) 超分
-   - 模型：在「参数 → 模型」中选择；除 anime 6B 外，还可下载照片写实和细节增强模型
-   - 4x 模型：4x（原生）/ 3x / 2.5x / 2x / 1.5x / 1x
-   - 2x 模型：2x（原生）/ 1.5x / 1x；低于原生倍率的结果由模型输出 Lanczos 下采样
+   - 模型：在「图片超分 → 超分模型」中选择；除 anime 6B 外，还可下载照片写实和细节增强模型
+   - 4x 模型：16x / 8x / 4x（原生）/ 3x / 2.5x / 2x / 1.5x / 1x
+   - 2x 模型：16x / 8x / 4x / 2x（原生）/ 1.5x / 1x；低于原生倍率的结果由模型输出 Lanczos 下采样
    - 输出命名：原文件名_AI超分Nx.png
-   - 支持批量选择多张图片
+   - 支持拖入或批量选择图片，在右侧点选倍率。高于模型原生倍率时会多轮放大。
 
-   可选模型可在工具目录运行 `python tools/fetch_models.py --only NomosWebPhoto`、
+   点击「模型库」可以下载和选用模型，也可在工具目录运行 `python tools/fetch_models.py --only NomosWebPhoto`、
    `--only Siax` 或 `--only UltraSharp` 下载；其中 UltraSharp 仅限非商业用途。
 
 2) 扩图
@@ -27,7 +27,7 @@
 ────────────────────────────────
 二、运行环境
 ────────────────────────────────
-需要带 tkinter、numpy、onnxruntime、Pillow 的 Python 3.10 及以上。
+需要带 tkinter 的 Python 3.10 及以上。运行 python -m pip install -r requirements.txt 安装依赖。
 
 python_path.txt 记录启动器要调用的 pythonw.exe 路径，属于本机配置，
 不随仓库分发（已被 .gitignore 忽略）。首次使用请自己建一个：
@@ -45,6 +45,7 @@ python_path.txt 记录启动器要调用的 pythonw.exe 路径，属于本机配
 ────────────────────────────────
   启动工具.exe     启动器（只负责调用 pythonw 运行 main.py）
   main.py          界面与任务调度
+  ui_theme.py      界面样式和插画
   core\sr.py       超分实现
   core\outpaint.py 扩图实现
   models\          超分模型与 lama-manga-dynamic.onnx；放入新的 ONNX 后重启即可选择
